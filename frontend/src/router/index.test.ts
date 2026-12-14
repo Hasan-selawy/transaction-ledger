@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as api from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import { router } from './index'
 
@@ -11,11 +12,10 @@ beforeEach(() => { setActivePinia(createPinia()) })
 afterEach(() => { vi.restoreAllMocks() })
 
 it('preserves a filtered history link when a guest must sign in', async () => {
-  const auth = useAuthStore()
-  const restore = vi.spyOn(auth, 'restore').mockImplementation(async () => { auth.status = 'anonymous' })
+  const refresh = vi.spyOn(api, 'refresh').mockRejectedValue(new Error('No session'))
   const path = '/transactions?currency=EUR&page=2'
   await router.push(path)
-  expect(restore).toHaveBeenCalledOnce()
+  expect(refresh).toHaveBeenCalledOnce()
   expect(router.currentRoute.value.name).toBe('login')
   expect(router.currentRoute.value.query.redirect).toBe(path)
 })

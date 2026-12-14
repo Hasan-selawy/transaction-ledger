@@ -25,7 +25,7 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (auth.status === 'unknown') await auth.restore()
+  if (auth.status === 'unknown') await auth.renew()
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login', query: to.fullPath === '/transactions' ? {} : { redirect: to.fullPath } }

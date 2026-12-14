@@ -1,27 +1,24 @@
 # Secure Ledger
 
-Secure Ledger records transactions for individual accounts. Filter a statement by date or currency, then sort by date or amount. A correction is a new entry.
+A small ledger built with Vue, Spring Boot and PostgreSQL. Each person can record transactions and look through their own history. Once an entry is saved, it stays in the ledger.
 
-## Run locally
+## Run it
 
-Start the stack from the repository root.
+From the project root, run
 
 ```sh
 docker compose up --build
 ```
 
-Open [localhost:3000](http://localhost:3000). Both demo accounts use `Password123!`.
+Open [localhost:3000](http://localhost:3000). Sign in as `alice` or `bob` with `Password123!`.
 
-1. Sign in as `alice`. A fresh database has 64 entries in her ledger.
-2. Choose **New transaction**. Enter `125.50` EUR, IBAN `DE89 3704 0044 0532 0130 00` and description `Invoice 2041`.
-3. Record the transaction and reload. The invoice should still be at the top.
-4. Sign out and sign in as `bob`. His six entries should be unchanged.
+On a fresh database, Alice has 64 entries and Bob has six. Try adding an invoice for Alice. Use `125.50` EUR, `DE89 3704 0044 0532 0130 00` and `Invoice 2041`. Reload the page, then switch to Bob. His six entries should be unchanged.
 
-If either port is busy, copy [.env.example](.env.example) to `.env` and set `WEB_PORT=13000` and `BACKEND_PORT=18080` before starting. Use [localhost:13000](http://localhost:13000) for the app and port `18080` for direct API calls.
+If the ports are busy, copy [.env.example](.env.example) to `.env` and set `WEB_PORT=13000` and `BACKEND_PORT=18080`. The [app](http://localhost:13000) and [API docs](http://localhost:18080/swagger-ui.html) will use those ports.
 
-`docker compose down` keeps the data and the demo signing key in separate volumes. If you’re upgrading from the demo with a temporary key, sign in again once. Deleting the database volume erases the ledger.
+`docker compose down` keeps the database and the demo signing key.
 
-## How requests reach the database
+## How it works
 
 ```mermaid
 flowchart LR
@@ -31,25 +28,30 @@ flowchart LR
     API --> DB[("PostgreSQL 18")]
 ```
 
-nginx serves the Vue build and forwards `/api` on the same origin. Spring Security checks the bearer token and its session. The [repository](backend/src/main/java/com/example/ledger/transaction/TransactionRepository.java) scopes each query to the account ID from the token. PostgreSQL stays on the Compose network.
+I wanted the page to survive a reload without saving a bearer token in local storage. The browser keeps a 15-minute JWT in memory and uses an HttpOnly refresh cookie to get a new one. After a `401`, it refreshes once and retries the request if the session still matches.
 
-The [design notes](DESIGN.md) cover the schema, how retries avoid duplicate entries, and why the end date works differently in the form and the API.
+Spring reads the account ID from the token and passes it to the [repository](backend/src/main/java/com/hasan/ledger/transaction/TransactionRepository.java). If Bob asks for Alice’s invoice by ID, he gets the same `404` as he would for a missing invoice.
 
-## Test the API
+## Trade-offs and what I’d do next
 
-Import [the Postman collection](postman_collection.json) and run the folders in order against a disposable demo. Set `baseUrl` to the API address (default `http://localhost:8080`). Each run adds an entry to Alice’s ledger.
+- I kept a session row so sign-out takes effect immediately. That costs one database lookup per authenticated request. I’d measure that lookup before adding a cache.
+- Tabs share a refresh cookie. If two tabs use the same cookie at once, the server treats the second request as reuse and ends the session. I’d coordinate refreshes across tabs if that became a frequent interruption.
+- Numbered pages make it easy to jump around. If someone records a transaction while you’re paging, an entry can move to the next page. I’d switch to a cursor if that became common.
+- Amounts sort within each currency. There’s no exchange-rate feed, so the ledger makes no claim about which of two payments in different currencies is worth more.
 
-For individual requests, open [Swagger UI](http://localhost:8080/swagger-ui.html) ([OpenAPI 3.0 JSON](http://localhost:8080/v3/api-docs)). Call `POST /api/auth/login` with the demo credentials. Paste the returned `accessToken` into **Authorize**.
+The [design notes](DESIGN.md) explain what happens when a save times out and why the API sends amounts as strings.
 
-| Request | What to check |
-| --- | --- |
-| `POST /api/transactions` | The first write returns `201` and a `Location` header. An exact retry with the same `Idempotency-Key` returns `200` and the original ID. |
-| `GET /api/transactions?currency=EUR&sortBy=amount&direction=asc` | Only EUR entries appear, smallest first. Omit `currency` to sort amounts within each currency. |
-| `GET /api/transactions/{id}` | A missing ID and another account’s ID both return `404`. |
+## Try the API
 
-## Run the tests
+Open [Swagger UI](http://localhost:8080/swagger-ui.html) or the [OpenAPI JSON](http://localhost:8080/v3/api-docs). In Swagger, call `POST /api/auth/login` and paste the returned `accessToken` into **Authorize**.
 
-[CI](.github/workflows/checks.yml) uses Java 21, Node.js 24, Docker and Chrome. The backend tests start PostgreSQL with Testcontainers. The browser suite builds a separate Compose stack and removes its own volumes when it finishes.
+To check retries, send the same `POST /api/transactions` twice with the same `Idempotency-Key`. The first reply is `201`. The second is `200` with the original ID. Try `GET /api/transactions?currency=EUR&sortBy=amount&direction=asc` to see euro payments from smallest to largest.
+
+The [Postman collection](postman_collection.json) runs in order against `baseUrl` (default `http://localhost:8080`). Run it on a throwaway demo because it adds an entry to Alice’s ledger.
+
+## Tests
+
+[CI](.github/workflows/checks.yml) uses Java 21, Node.js 24, Docker and Chrome. The API tests start PostgreSQL with Testcontainers. The browser tests create and remove their own Compose project.
 
 ```sh
 cd backend
@@ -62,4 +64,10 @@ npm run build
 npm run test:e2e
 ```
 
-On Windows use `.\mvnw.cmd test` for the Maven step. For frontend work, run `npm run dev` from `frontend` with the API running. Set `VITE_API_PROXY` if your API is somewhere other than `http://localhost:8080`.
+On Windows, use `.\mvnw.cmd test`. For frontend development, run `npm run dev` from `frontend`. Set `VITE_API_PROXY` if the API runs somewhere other than `http://localhost:8080`.
+
+## AI use
+
+I used AI assistants to scaffold the app, implement and review changes, write tests and edit the documentation.
+
+I reviewed and committed the changes in batches, so the history is grouped by stage rather than by individual edit.

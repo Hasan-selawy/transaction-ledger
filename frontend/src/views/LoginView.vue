@@ -89,12 +89,7 @@ async function submit() {
           {{ failure }}
         </div>
 
-        <div v-if="auth.logoutPending" role="alert" class="mt-6 text-sm">
-          Sign out has not been confirmed by the server.
-          <button class="btn-quiet mt-2" type="button" @click="auth.logout()">Retry sign out</button>
-        </div>
-
-        <form v-else class="mt-8 flex flex-col gap-5" novalidate @submit.prevent="submit">
+        <form class="mt-8 flex flex-col gap-5" novalidate @submit.prevent="submit">
           <FormField id="username" label="Username" :error="errors.username">
             <template #default="{ describedBy, invalid }">
               <input

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PhSpinnerGap, PhWarningOctagon, PhX } from '@phosphor-icons/vue'
-import { nextTick, onUnmounted, ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { ApiError } from '../api/http'
 import type { Transaction } from '../api/transactions'
 import { describeError } from '../composables/describeError'
@@ -18,11 +18,8 @@ const serverErrors = ref<FieldErrors>({})
 const failure = ref<string | null>(null)
 const create = useCreateTransaction()
 
-// Only an exact retry is safe after a lost response. A conflict rules out even that.
-const mode = ref<'editing' | 'retry' | 'conflict'>('editing')
+// If the save succeeded but the reply got lost, the next click must use the same key.
 let idempotencyKey = randomKey()
-let disposed = false
-onUnmounted(() => { disposed = true })
 
 watch(open, async (isOpen) => {
   await nextTick()
@@ -37,7 +34,6 @@ watch(open, async (isOpen) => {
 function reset() {
   serverErrors.value = {}
   failure.value = null
-  mode.value = 'editing'
   idempotencyKey = randomKey()
   formKey.value++
 }
@@ -45,11 +41,11 @@ function reset() {
 function close() {
   if (create.isPending.value) return
   open.value = false
-  if (mode.value === 'editing') reset()
+  reset()
 }
 
 async function submit(draft: TransactionDraft) {
-  if (create.isPending.value || mode.value === 'conflict') return
+  if (create.isPending.value) return
   if (!navigator.onLine) {
     failure.value = 'You’re offline. Reconnect before recording this transaction.'
     return
@@ -58,26 +54,18 @@ async function submit(draft: TransactionDraft) {
   serverErrors.value = {}
   try {
     const transaction = await create.mutateAsync({ draft, idempotencyKey })
-    if (disposed) return
+    if (!dialog.value) return
     open.value = false
     reset()
     emit('created', transaction)
   } catch (error) {
-    if (disposed) return
-    if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
-      mode.value = 'retry'
-      failure.value = 'This transaction may already be recorded. Check your history or retry with the same details.'
-    } else if (error.status === 409) {
-      mode.value = 'conflict'
-      failure.value = describeError(error)
-    } else if (error.status === 422) {
-      serverErrors.value = error.fieldErrors as FieldErrors
-      failure.value = 'Check the highlighted fields.'
-    } else if (error.status === 401) {
-      open.value = false
-    } else {
-      failure.value = describeError(error)
+    if (!dialog.value) return
+    if (error instanceof ApiError && error.status === 422) {
+      serverErrors.value = error.fieldErrors
     }
+    failure.value = error instanceof ApiError && error.status > 0 && error.status < 500
+      ? describeError(error)
+      : 'We couldn’t confirm the save. Try again with the same details or check your history.'
   }
 }
 </script>
@@ -104,24 +92,21 @@ async function submit(draft: TransactionDraft) {
           <PhWarningOctagon :size="18" weight="duotone" class="mt-px shrink-0 text-vermilion" aria-hidden="true" />
           {{ failure }}
         </div>
-        <button v-if="mode !== 'editing'" class="btn-quiet mb-4 whitespace-normal" type="button" :disabled="create.isPending.value" @click="reset">
-          I checked my history. Start a new transaction
-        </button>
-        <fieldset :disabled="create.isPending.value || mode !== 'editing'" class="min-w-0">
+        <fieldset :disabled="create.isPending.value" class="min-w-0">
           <TransactionForm :key="formKey" v-model:server-errors="serverErrors" @submit="submit" />
         </fieldset>
-        <p v-if="mode === 'editing'" class="mt-5 text-[13px] text-ink-muted">
+        <p class="mt-5 text-[13px] text-ink-muted">
           Once recorded, this entry can’t be edited or deleted.
         </p>
       </div>
 
       <footer class="flex flex-col-reverse gap-2 border-t-2 border-dashed border-perforation px-6 py-4 sm:flex-row sm:justify-end">
         <button type="button" class="btn-quiet" :disabled="create.isPending.value" @click="close">
-          {{ mode === 'editing' ? 'Cancel' : 'Review history' }}
+          Cancel
         </button>
-        <button v-if="mode !== 'conflict'" type="submit" form="new-transaction-form" class="btn-primary" :disabled="create.isPending.value">
+        <button type="submit" form="new-transaction-form" class="btn-primary" :disabled="create.isPending.value">
           <PhSpinnerGap v-if="create.isPending.value" :size="18" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {{ create.isPending.value ? 'Recording' : mode === 'retry' ? 'Retry original transaction' : 'Record transaction' }}
+          {{ create.isPending.value ? 'Recording' : 'Record transaction' }}
         </button>
       </footer>
     </div>

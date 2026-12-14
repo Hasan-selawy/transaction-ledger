@@ -16,7 +16,6 @@ CREATE TABLE transactions (
     counterparty_iban VARCHAR(34)   NOT NULL,
     idempotency_key  VARCHAR(64),
     created_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
-    -- Defence in depth: the database rejects bad rows even if a code path skips validation.
     CONSTRAINT ck_transactions_amount_positive CHECK (amount > 0),
     CONSTRAINT ck_transactions_currency_format CHECK (currency ~ '^[A-Z]{3}$'),
     CONSTRAINT ck_transactions_iban_format CHECK (counterparty_iban ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'),
@@ -24,9 +23,7 @@ CREATE TABLE transactions (
     CONSTRAINT uq_transactions_user_idempotency_key UNIQUE (user_id, idempotency_key)
 );
 
--- Serves every history query: equality on user_id, then a range scan / ordered walk on created_at.
--- id is the tie-breaker so pagination stays stable when timestamps collide.
+-- Two entries can share a timestamp. The ID fixes their order across pages.
 CREATE INDEX idx_transactions_user_created_at ON transactions (user_id, created_at DESC, id DESC);
 
--- Serves "sort by amount" for a user without a full sort of their rows.
 CREATE INDEX idx_transactions_user_amount ON transactions (user_id, amount, id);

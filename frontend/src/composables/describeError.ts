@@ -10,7 +10,7 @@ export function describeError(error: unknown): string {
     case 403:
       return 'Your account doesn’t have permission for this request.'
     case 409:
-      return 'An earlier transaction used this reference. Check your history before starting another.'
+      return 'The original entry was saved with different details. Check your history before starting a new transaction.'
     case 429:
       return 'Too many sign-in attempts. Wait a minute and try again.'
     case 422:

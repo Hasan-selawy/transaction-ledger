@@ -10,11 +10,7 @@ export interface TransactionDraft {
 
 export type FieldErrors = Partial<Record<keyof TransactionDraft, string>>
 
-// Match the API even when the browser uses different currency data (e.g. MGA).
-const CURRENCY_DIGITS: Record<string, number> = {
-  EUR: 2, USD: 2, GBP: 2, CHF: 2, SEK: 2, NOK: 2, DKK: 2, PLN: 2, CZK: 2, HUF: 2,
-  JPY: 0, BHD: 3, CLF: 4, MGA: 2,
-}
+const CURRENCY_DIGITS: Record<string, number> = { EUR: 2, USD: 2, GBP: 2, CHF: 2, JPY: 0 }
 export const CURRENCIES = Object.keys(CURRENCY_DIGITS)
 
 export function minorUnits(currency: string): number | null {

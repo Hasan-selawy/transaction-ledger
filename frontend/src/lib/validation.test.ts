@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidIban, minorUnits, validateAmount, validateDraft } from './validation'
+import { CURRENCIES, isValidIban, minorUnits, validateAmount, validateDraft } from './validation'
 
 describe('isValidIban', () => {
   it.each(['MT84MALT011000012345MTLCAST001S', 'DE89 3704 0044 0532 0130 00', 'gb82west12345698765432', 'BE68539007547034'])(
@@ -60,14 +60,10 @@ describe('validateDraft', () => {
   })
 })
 
-describe('minorUnits', () => {
-  it('knows common currencies', () => {
-    expect(minorUnits('EUR')).toBe(2)
-    expect(minorUnits('JPY')).toBe(0)
-    expect(minorUnits('BHD')).toBe(3)
-    expect(minorUnits('eur')).toBeNull()
-    expect(minorUnits('ZZZ')).toBeNull()
-    expect(minorUnits('MGA')).toBe(2)
-    expect(validateAmount('0.0123', 'CLF')).toBeUndefined()
-  })
+it('offers five currencies and treats yen as whole units', () => {
+  expect(CURRENCIES).toEqual(['EUR', 'USD', 'GBP', 'CHF', 'JPY'])
+  expect(minorUnits('EUR')).toBe(2)
+  expect(minorUnits('JPY')).toBe(0)
+  expect(minorUnits('eur')).toBeNull()
+  expect(minorUnits('ZZZ')).toBeNull()
 })
