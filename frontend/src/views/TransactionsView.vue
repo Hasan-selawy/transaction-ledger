@@ -13,6 +13,7 @@ import { useToasts } from '../composables/useToasts'
 import { useTransactionPage } from '../composables/useTransactions'
 import { formatDate } from '../lib/format'
 import { apiQuery, PAGE_SIZE, readFilters, urlQuery, type HistoryFilters } from '../lib/historyQuery'
+import { CURRENCIES } from '../lib/validation'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +31,7 @@ function update(patch: Partial<HistoryFilters>, replace = false) {
 const list = useTransactionPage(query, invalidRange)
 const rows = computed(() => list.data.value?.content ?? [])
 const errorMessage = computed(() => (list.error.value ? describeError(list.error.value) : null))
-const filtered = computed(() => Boolean(state.value.from || state.value.to))
+const filtered = computed(() => Boolean(state.value.from || state.value.to || state.value.currency))
 
 watch(list.data, (data) => {
   if (data && data.totalPages > 0 && state.value.page >= data.totalPages) {
@@ -59,19 +60,24 @@ function clearDates() {
 
 const dateFrom = computed({ get: () => state.value.from, set: (from: string) => update({ from, page: 0 }) })
 const dateTo = computed({ get: () => state.value.to, set: (to: string) => update({ to, page: 0 }) })
+const currency = computed({
+  get: () => state.value.currency,
+  set: (currency: string) => update({ currency, page: 0 }),
+})
 
 const drawerOpen = ref(false)
 const highlightId = ref<string | null>(null)
 
 function onCreated(tx: Transaction) {
-  const { from, to } = query.value
+  const { from, to, currency } = query.value
   const created = Date.parse(tx.createdAt)
-  const outsideFilter = (from && created < Date.parse(from)) || (to && created >= Date.parse(to))
+  const outsideFilter = (currency && currency !== tx.currency)
+    || (from && created < Date.parse(from)) || (to && created >= Date.parse(to))
   update({ page: 0, sortBy: 'createdAt', direction: 'desc' })
   highlightId.value = tx.id
   setTimeout(() => (highlightId.value = null), 2500)
   toasts.success(outsideFilter
-    ? `Recorded on ${formatDate(tx.createdAt)}, outside this date range.`
+    ? `Recorded in ${tx.currency} on ${formatDate(tx.createdAt)}. Clear filters to see it.`
     : 'Transaction recorded.')
 }
 
@@ -88,14 +94,14 @@ watch(() => state.value.page, () => {
     <AppHeader />
 
     <main class="mx-auto max-w-[1400px] px-0 pt-6 pb-16 sm:px-6 sm:pt-8 lg:px-10">
-      <div class="flex flex-col gap-5 px-4 sm:px-0 lg:flex-row lg:items-end lg:justify-between">
+      <div class="flex flex-col gap-5 px-4 sm:px-0 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <h1 class="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-ink">Transactions</h1>
           <p class="mt-1 text-sm text-ink-muted">
             <template v-if="invalidRange">Check the date range.</template>
             <template v-else-if="list.data.value">
               <span class="figures">{{ list.data.value.totalElements }}</span>
-              {{ list.data.value.totalElements === 1 ? 'entry' : 'entries' }}{{ filtered ? ' in this date range' : ' total' }}
+              {{ list.data.value.totalElements === 1 ? 'entry' : 'entries' }}{{ filtered ? ' matching filters' : ' total' }}
             </template>
             <template v-else-if="errorMessage">History unavailable</template>
             <template v-else>Loading transactions…</template>
@@ -104,6 +110,13 @@ watch(() => state.value.page, () => {
 
         <div class="flex flex-wrap items-end gap-3">
           <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" @clear="clearDates" />
+          <label class="flex flex-col gap-1 text-[13px] font-medium text-ink-muted max-sm:grow">
+            Currency
+            <select v-model="currency" aria-label="Filter by currency" class="field-input h-10 w-auto py-0 text-sm">
+              <option value="">All currencies</option>
+              <option v-for="code in CURRENCIES" :key="code" :value="code">{{ code }}</option>
+            </select>
+          </label>
           <label class="flex flex-col gap-1 text-[13px] font-medium text-ink-muted max-sm:grow lg:hidden">
             Sort
             <select
@@ -121,12 +134,16 @@ watch(() => state.value.page, () => {
               </optgroup>
             </select>
           </label>
-          <button type="button" class="btn-primary h-10 max-sm:grow max-sm:px-2 lg:ml-3" @click="drawerOpen = true">
-            <PhPlus :size="16" weight="bold" class="max-[23rem]:hidden" aria-hidden="true" />
+          <button type="button" class="btn-primary h-10 max-sm:w-full lg:ml-3" @click="drawerOpen = true">
+            <PhPlus :size="16" weight="bold" aria-hidden="true" />
             New transaction
           </button>
         </div>
       </div>
+
+      <p v-if="state.sortBy === 'amount' && !state.currency" class="mt-3 px-4 text-[13px] text-ink-muted sm:px-0">
+        Amounts are sorted within each currency, grouped by code from A to Z.
+      </p>
 
       <section
         v-if="!invalidRange"
@@ -151,7 +168,7 @@ watch(() => state.value.page, () => {
             @sort="sort"
             @retry="list.refetch()"
             @create="drawerOpen = true"
-            @clear-filter="clearDates"
+            @clear-filter="update({ from: '', to: '', currency: '', page: 0 })"
           />
         </div>
         <SheetPager

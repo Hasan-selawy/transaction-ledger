@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -40,10 +41,14 @@ class TransactionApiTests {
 	@Autowired
 	WebApplicationContext context;
 
+	@Autowired
+	JdbcTemplate jdbc;
+
 	MockMvc mvc;
 
 	@BeforeEach
 	void setUp() {
+		jdbc.update("delete from login_attempts");
 		mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 	}
 
@@ -53,6 +58,39 @@ class TransactionApiTests {
 			.content("{\"username\":\"alice\",\"password\":\"nope\"}"))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.detail").value("Invalid username or password."));
+	}
+
+	@Test
+	void directLoginThrottlesRepeatedFailuresAcrossUsernameVariants() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"username":"missing-user","password":"invalid"}"""))
+				.andExpect(status().isUnauthorized());
+		}
+		mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"username":" Missing-User ","password":"invalid"}"""))
+			.andExpect(status().isTooManyRequests())
+			.andExpect(header().exists("Retry-After"))
+			.andExpect(jsonPath("$.status").value(429));
+		login("alice");
+		jdbc.update("update login_attempts set resets_at = now() where bucket = 'account:missing-user'");
+		mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+			.content("""
+					{"username":"missing-user","password":"invalid"}"""))
+			.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void directLoginAlsoLimitsTheConnectionPeer() throws Exception {
+		jdbc.update("insert into login_attempts values ('peer:127.0.0.1', 60, now() + interval '1 minute')");
+		mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+			.header("X-Forwarded-For", "192.0.2.1")
+			.content("""
+					{"username":"bob","password":"Password123!"}"""))
+			.andExpect(status().isTooManyRequests())
+			.andExpect(header().string("Retry-After", "60"));
 	}
 
 	@Test
@@ -142,12 +180,20 @@ class TransactionApiTests {
 			.andExpect(header().string("Set-Cookie", containsString("SameSite=Strict")))
 			.andReturn();
 		Cookie refresh = login.getResponse().getCookie("ledger_refresh");
-
-		mvc.perform(post("/api/auth/refresh").cookie(refresh))
-			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.accessToken").isNotEmpty());
-		mvc.perform(post("/api/auth/refresh").cookie(refresh)).andExpect(status().isUnauthorized());
 		mvc.perform(authed(get("/api/transactions"), refresh.getValue())).andExpect(status().isUnauthorized());
+
+		MvcResult rotated = mvc.perform(post("/api/auth/refresh").cookie(refresh))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.accessToken").isNotEmpty())
+			.andReturn();
+		String access = JsonPath.read(rotated.getResponse().getContentAsString(), "$.accessToken");
+		String otherSession = login("bob");
+		mvc.perform(authed(get("/api/transactions"), access)).andExpect(status().isOk());
+		mvc.perform(post("/api/auth/refresh").cookie(refresh)).andExpect(status().isUnauthorized());
+		mvc.perform(authed(get("/api/transactions"), access)).andExpect(status().isUnauthorized());
+		mvc.perform(post("/api/auth/refresh").cookie(rotated.getResponse().getCookie("ledger_refresh")))
+			.andExpect(status().isUnauthorized());
+		mvc.perform(authed(get("/api/transactions"), otherSession)).andExpect(status().isOk());
 		mvc.perform(post("/api/auth/refresh")).andExpect(status().isUnauthorized());
 	}
 
@@ -202,6 +248,45 @@ class TransactionApiTests {
 		mvc.perform(authed(get("/api/transactions"), token).param("to", timestamp))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.content[*].id", not(hasItem(id))));
+	}
+
+	@Test
+	void amountSortGroupsCurrenciesBeforePaging() throws Exception {
+		String token = login("alice");
+		Instant from = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		createdId(token, VALID_BODY.replace("1250.5", "1").replace("EUR", "GBP"), null);
+		createdId(token, VALID_BODY.replace("1250.5", "10"), null);
+		createdId(token, VALID_BODY.replace("1250.5", "20"), null);
+		for (String direction : new String[] { "asc", "desc" }) {
+			mvc.perform(authed(get("/api/transactions?sortBy=amount&size=2"), token)
+				.param("from", from.toString()).param("direction", direction))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(3))
+				.andExpect(jsonPath("$.content[0].currency").value("EUR"))
+				.andExpect(jsonPath("$.content[1].currency").value("EUR"))
+				.andExpect(jsonPath("$.content[0].amount").value(direction.equals("asc") ? "10.00" : "20.00"));
+		}
+	}
+
+	@Test
+	void currencyIsFilteredBeforeSortingAndPagingAndStaysOwnerScoped() throws Exception {
+		String token = login("alice");
+		String usd = VALID_BODY.replace("EUR", "USD");
+		createdId(token, usd.replace("1250.5", "14"), null);
+		createdId(token, usd.replace("1250.5", "12"), null);
+		createdId(token, VALID_BODY.replace("1250.5", "13"), null);
+		createdId(login("bob"), usd, null);
+		mvc.perform(authed(get("/api/transactions?currency=USD&sortBy=amount&direction=asc&page=1&size=1"), token))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.totalElements").value(2))
+			.andExpect(jsonPath("$.content[0].amount").value("14.00"))
+			.andExpect(jsonPath("$.content[0].currency").value("USD"));
+		mvc.perform(authed(get("/api/transactions?currency=USD&to=2001-01-01T00:00:00Z"), token))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.totalElements").value(0));
+		mvc.perform(authed(get("/api/transactions?currency=ZZZ"), token))
+			.andExpect(status().isUnprocessableContent())
+			.andExpect(jsonPath("$.errors[0].field").value("currency"));
 	}
 
 	@Test

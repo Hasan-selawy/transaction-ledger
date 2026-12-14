@@ -2,6 +2,7 @@ package com.example.ledger.transaction;
 
 import com.example.ledger.user.UserRepository;
 import com.example.ledger.validation.Ibans;
+import com.example.ledger.validation.IsoCurrency;
 import com.example.ledger.web.IdempotencyConflictException;
 import com.example.ledger.web.InvalidFieldException;
 import java.time.Instant;
@@ -71,8 +72,11 @@ public class TransactionService {
 	}
 
 	@Transactional(readOnly = true)
-	public Page<Transaction> history(UUID userId, Instant from, Instant to, int page, int size, SortField sortBy,
-			SortDirection direction) {
+	public Page<Transaction> history(UUID userId, Instant from, Instant to, String currency, int page, int size,
+			SortField sortBy, SortDirection direction) {
+		if (currency != null && !IsoCurrency.Validator.supported(currency)) {
+			throw new InvalidFieldException("currency", "must be an ISO 4217 currency code, e.g. EUR");
+		}
 		if (page < 0) {
 			throw new InvalidFieldException("page", "must be 0 or greater");
 		}
@@ -87,8 +91,11 @@ public class TransactionService {
 		}
 		Sort.Direction dir = direction == SortDirection.asc ? Sort.Direction.ASC : Sort.Direction.DESC;
 		Sort sort = Sort.by(dir, sortBy.name(), "id");
+		if (sortBy == SortField.amount && currency == null) {
+			sort = Sort.by("currency").and(sort);
+		}
 		return transactions.historyFor(userId, from == null ? EARLIEST : from, to == null ? LATEST : to,
-				PageRequest.of(page, size, sort));
+				currency, PageRequest.of(page, size, sort));
 	}
 
 	@Transactional(readOnly = true)

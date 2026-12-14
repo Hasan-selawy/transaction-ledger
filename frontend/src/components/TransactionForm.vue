@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { CURRENCIES, MAX_DESCRIPTION, minorUnits, validateDraft, type FieldErrors, type TransactionDraft } from '../lib/validation'
+import { CURRENCIES, MAX_DESCRIPTION, isNegativeAmount, minorUnits, validateDraft, type FieldErrors, type TransactionDraft } from '../lib/validation'
 import FormField from './FormField.vue'
 
 const serverErrors = defineModel<FieldErrors>('serverErrors', { default: () => ({}) })
@@ -12,7 +12,8 @@ const attempted = ref(false)
 const clientErrors = computed(() => validateDraft(draft))
 
 function errorFor(field: keyof TransactionDraft): string | undefined {
-  const local = attempted.value || touched[field] ? clientErrors.value[field] : undefined
+  const negative = field === 'amount' && isNegativeAmount(draft.amount)
+  const local = negative || attempted.value || touched[field] ? clientErrors.value[field] : undefined
   return local ?? serverErrors.value[field]
 }
 
@@ -20,7 +21,7 @@ const amountPlaceholder = computed(() => {
   const units = minorUnits(draft.currency) ?? 2
   return units === 0 ? '0' : `0.${'0'.repeat(units)}`
 })
-const descriptionLength = computed(() => draft.description.trim().length)
+const descriptionLength = computed(() => draft.description.length)
 
 const fields = ['amount', 'currency', 'counterpartyIban', 'description'] as const
 for (const field of fields) {
@@ -94,24 +95,22 @@ function submit() {
 
     <FormField id="tx-description" label="Description" :error="errorFor('description')">
       <template #default="{ describedBy, invalid }">
-        <textarea
+        <input
           id="tx-description"
+          type="text"
           v-model="draft.description"
-          class="field-input min-h-24 resize-y leading-relaxed"
+          class="field-input"
           placeholder="Invoice number or payment reference"
-          rows="3"
-          :maxlength="MAX_DESCRIPTION + 20"
+          :maxlength="MAX_DESCRIPTION"
           :aria-invalid="invalid"
           :aria-describedby="describedBy ? `${describedBy} tx-description-count` : 'tx-description-count'"
           @blur="touched.description = true"
-          @keydown.enter.prevent
         />
       </template>
     </FormField>
     <p
       id="tx-description-count"
-      class="figures -mt-3 text-right text-[12px]"
-      :class="descriptionLength > MAX_DESCRIPTION ? 'text-vermilion' : 'text-ink-muted'"
+      class="figures -mt-3 text-right text-[12px] text-ink-muted"
     >
       {{ descriptionLength }}/{{ MAX_DESCRIPTION }}
     </p>

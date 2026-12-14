@@ -72,17 +72,20 @@ class TransactionController {
 	@Operation(summary = "List my transactions", description = "Paginated, newest first by default. "
 			+ "`from` is inclusive and `to` is exclusive (ISO-8601 instants, e.g. 2026-01-01T00:00:00Z).")
 	@ApiResponse(responseCode = "200", description = "A page of transactions")
-	@ApiResponse(responseCode = "422", description = "Invalid paging or date range",
+	@ApiResponse(responseCode = "422", description = "Invalid paging, date range or currency",
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	PageResponse<TransactionResponse> list(@AuthenticationPrincipal Jwt jwt,
 			@RequestParam(required = false) Instant from,
 			@RequestParam(required = false) Instant to,
+			@Parameter(description = "Limit the statement to one ISO 4217 code, e.g. EUR")
+			@RequestParam(required = false) String currency,
 			@RequestParam(defaultValue = "0") int page,
 			@Parameter(description = "1-" + TransactionService.MAX_PAGE_SIZE)
 			@RequestParam(defaultValue = "20") int size,
+			@Parameter(description = "Amount sorts within each currency, grouped by code A–Z")
 			@RequestParam(defaultValue = "createdAt") SortField sortBy,
 			@RequestParam(defaultValue = "desc") SortDirection direction) {
-		return PageResponse.from(service.history(ownerId(jwt), from, to, page, size, sortBy, direction),
+		return PageResponse.from(service.history(ownerId(jwt), from, to, currency, page, size, sortBy, direction),
 				TransactionResponse::from);
 	}
 

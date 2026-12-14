@@ -458,12 +458,12 @@
           ]
         },
         {
-          "name": "List sorted by amount ascending",
+          "name": "List EUR transactions by amount ascending",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/transactions?sortBy=amount&direction=asc&size=50",
+              "raw": "{{baseUrl}}/api/transactions?currency=EUR&sortBy=amount&direction=asc&size=50",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -472,6 +472,10 @@
                 "transactions"
               ],
               "query": [
+                {
+                  "key": "currency",
+                  "value": "EUR"
+                },
                 {
                   "key": "sortBy",
                   "value": "amount"
@@ -494,7 +498,9 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "const a = pm.response.json().content.map(t => Number(t.amount));",
+                  "const rows = pm.response.json().content;",
+                  "pm.test('only EUR entries', () => pm.expect(rows.length > 0 && rows.every(t => t.currency === 'EUR')).to.be.true);",
+                  "const a = rows.map(t => Number(t.amount));",
                   "pm.test('ascending', () => a.forEach((v, i) => i && pm.expect(v).to.be.at.least(a[i - 1])));"
                 ]
               }

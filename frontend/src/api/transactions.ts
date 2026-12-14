@@ -27,6 +27,7 @@ export interface TransactionQuery {
   size: number
   sortBy: SortField
   direction: SortDirection
+  currency?: string
   /** Inclusive ISO instant. */
   from?: string
   /** Exclusive ISO instant. */
@@ -42,6 +43,7 @@ export async function listTransactions(query: TransactionQuery): Promise<Page<Tr
   })
   if (query.from) params.set('from', query.from)
   if (query.to) params.set('to', query.to)
+  if (query.currency) params.set('currency', query.currency)
   return (await request<Page<Transaction>>(`/transactions?${params}`)).data
 }
 

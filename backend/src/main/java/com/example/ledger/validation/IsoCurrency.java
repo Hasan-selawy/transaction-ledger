@@ -31,9 +31,10 @@ public @interface IsoCurrency {
 
 		@Override
 		public boolean isValid(String value, ConstraintValidatorContext context) {
-			if (value == null) {
-				return true;
-			}
+			return value == null || supported(value);
+		}
+
+		public static boolean supported(String value) {
 			if (!value.matches("^[A-Z]{3}$")) {
 				return false;
 			}

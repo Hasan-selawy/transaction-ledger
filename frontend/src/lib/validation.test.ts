@@ -24,8 +24,8 @@ describe('validateAmount', () => {
     expect(validateAmount('1.00000', 'EUR')).toBeDefined()
   })
 
-  it.each(['0.00', '-5', '-0.01'])('explains why %s is too small', (amount) => {
-    expect(validateAmount(amount, 'EUR')).toMatch(/greater than zero/)
+  it.each(['0.00', '-5', '-0.01', '-.50', '−5'])('explains why %s is too small', (amount) => {
+    expect(validateAmount(amount, 'EUR')).toBe('Amount must be positive.')
   })
 
   it('distinguishes a decimal separator from a currency precision error', () => {
@@ -41,6 +41,13 @@ describe('validateAmount', () => {
 })
 
 describe('validateDraft', () => {
+  it('rejects hidden control characters in the description', () => {
+    const draft = { amount: '1', currency: 'EUR', counterpartyIban: 'DE89370400440532013000' }
+    for (const description of ['first\nsecond', 'a\u007fb', 'a\u0000b']) {
+      expect(validateDraft({ ...draft, description }).description).toMatch(/control characters/)
+    }
+  })
+
   it('reports every invalid field', () => {
     const errors = validateDraft({ amount: '', currency: '', description: ' ', counterpartyIban: 'XX00' })
     expect(Object.keys(errors).sort()).toEqual(['amount', 'counterpartyIban', 'currency', 'description'])

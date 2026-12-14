@@ -13,7 +13,7 @@ const env = {
   BACKEND_PORT: '',
   LEDGER_DEMO_DATA: ',classpath:db/demo',
   LEDGER_COOKIE_SECURE: 'false',
-  LEDGER_JWT_SECRET: randomUUID() + randomUUID(),
+  LEDGER_JWT_SECRET: '',
   DB_PASSWORD: randomUUID(),
 }
 function compose(...args) {
@@ -94,13 +94,14 @@ async function run() {
       assert.ok(ct?.['application/problem+json']?.schema, 'missing problem+json schema')
     })
     browser = await chromium.launch({ channel: 'chrome', headless: true })
-    await check('A negative amount keeps focus on the amount field', () =>
+    await check('Negative amounts show an error before blur and keep focus on submit', () =>
       withUser('alice', async (p) => {
-        await draft(p)
+        await button(p, 'New transaction').click()
         const amount = p.getByLabel('Amount', { exact: true })
         await amount.fill('-25.75')
+        await p.getByText('Amount must be positive.', { exact: true }).waitFor()
+        assert.ok(await amount.evaluate((el) => document.activeElement === el))
         await button(p, 'Record transaction').click()
-        await p.getByText(/greater than zero/).waitFor()
         assert.ok(await amount.evaluate((el) => document.activeElement === el))
       }),
     )
@@ -138,7 +139,7 @@ async function run() {
         )
         const data = await p.evaluate(() => ({
           bobRows: document.body.innerText.includes('Bob private payment'),
-          draft: document.querySelector('textarea')?.value,
+          draft: document.querySelector('#tx-description')?.value,
         }))
         assert.ok(!data.bobRows && !data.draft, 'prior account data or draft still present')
       }),
@@ -259,7 +260,7 @@ async function run() {
       const ids = await Promise.all(batch.map(async (r) => (await r.json()).id))
       assert.ok(ids[0] && new Set(ids).size === 1)
     })
-    await check('MGA amount keeps API decimals in Chrome', async () => {
+    await check('Currency filter resets paging and preserves MGA decimals', async () => {
       const r = await write('MGA', '10.50', 'Review decimal check')
       assert.equal(r.status, 201, 'MGA fixture must be accepted for this check')
       assert.equal((await r.json()).amount, '10.50')
@@ -267,7 +268,27 @@ async function run() {
         const row = p.getByRole('row').filter({ hasText: 'Review decimal check' })
         const value = await row.locator('td:last-child').innerText()
         assert.ok(value === '10.50', 'Chrome displayed ' + value + ' for 10.50 MGA')
+        await button(p, 'Next page').click()
+        await p.waitForURL((url) => url.searchParams.get('page') === '2')
+        await ready(p)
+        await p.getByLabel('Filter by currency').selectOption('MGA')
+        await p.waitForURL(/currency=MGA/)
+        await p.reload()
+        await ready(p)
+        assert.equal(await p.getByRole('row').count(), 2)
+        assert.equal(new URL(p.url()).searchParams.has('page'), false)
+        assert.equal(await row.locator('td:last-child').innerText(), '10.50')
+        assert.equal(await p.getByLabel('Filter by currency').inputValue(), 'MGA')
+        await p.getByLabel('Filter by currency').selectOption('')
+        await p.waitForURL((url) => !url.searchParams.has('currency'))
+        await ready(p)
+        assert.ok((await p.getByRole('row').count()) > 2)
       })
+    })
+    await check('Demo access token survives backend replacement', async () => {
+      compose('up', '-d', '--no-deps', '--force-recreate', '--wait', '--wait-timeout', '180', 'backend')
+      const restarted = local('backend', 8080)
+      assert.equal((await fetch(restarted + '/api/transactions', { headers })).status, 200)
     })
   } finally {
     try {

@@ -12,8 +12,12 @@ export function useTransactionPage(query: Ref<TransactionQuery>, invalidRange: R
     enabled: computed(() => auth.isAuthenticated && !invalidRange.value),
     queryKey: computed(() => [KEY, auth.userId, auth.sessionId, query.value] as const),
     queryFn: () => listTransactions(query.value),
-    // Previous rows are safe to display only within the same session.
-    placeholderData: (data, prev) => prev?.queryKey[2] === auth.sessionId ? data : undefined,
+    placeholderData: (data, previous) => {
+      if (!previous || previous.queryKey[2] !== auth.sessionId) return undefined
+      const last = previous.queryKey[3]
+      const { currency, from, to } = query.value
+      return last.currency === currency && last.from === from && last.to === to ? data : undefined
+    },
   })
 }
 

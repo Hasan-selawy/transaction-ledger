@@ -30,7 +30,11 @@ class SessionStore {
 				where id = ? and user_id = ? and refresh_id = ?
 				and expires_at > now() and last_renewed > now() - interval '30 minutes'
 				""", nextId, id(token), UUID.fromString(token.getSubject()), UUID.fromString(token.getId()));
-		if (count != 1) throw new InvalidRefreshTokenException();
+		if (count != 1) {
+			// A verified cookie no longer matches this session. Discard its successor too.
+			close(token);
+			throw new InvalidRefreshTokenException();
+		}
 	}
 
 	boolean active(Jwt token) {

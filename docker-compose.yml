@@ -34,6 +34,8 @@ services:
 
   backend:
     build: ./backend
+    volumes:
+      - demo-key:/var/lib/ledger
     environment:
       DB_URL: jdbc:postgresql://db:5432/ledger
       DB_USERNAME: ledger_app
@@ -72,3 +74,4 @@ services:
 
 volumes:
   db-data:
+  demo-key:

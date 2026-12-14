@@ -38,12 +38,16 @@ export function isValidIban(raw: string): boolean {
   return remainder === 1
 }
 
+export function isNegativeAmount(amount: string): boolean {
+  return /^[-\u2212](?:\d+(?:\.\d*)?|\.\d+)$/.test(amount.trim())
+}
+
 export function validateAmount(amount: string, currency: string): string | undefined {
   const value = amount.trim()
   if (!value) return 'Enter an amount.'
-  if (!/^-?\d+(\.\d+)?$/.test(value)) return 'Use digits and a decimal point, for example 1250.50.'
+  if (isNegativeAmount(value) || /^0+(\.0+)?$/.test(value)) return 'Amount must be positive.'
+  if (!/^\d+(\.\d+)?$/.test(value)) return 'Use digits and a decimal point, for example 1250.50.'
   const [, fraction = ''] = value.split('.')
-  if (value.startsWith('-') || !/[1-9]/.test(value)) return 'Amount must be greater than zero.'
   if (fraction.length > 4) return 'Enter at most four digits after the decimal point.'
   if (Number(value) > MAX_AMOUNT) return 'Amount cannot exceed 1,000,000,000 per transaction.'
   const units = minorUnits(currency)
@@ -66,7 +70,9 @@ export function validateDraft(draft: TransactionDraft): FieldErrors {
   const description = draft.description.trim()
   if (!description) errors.description = 'Enter a description.'
   else if (description.length > MAX_DESCRIPTION) errors.description = `Use up to ${MAX_DESCRIPTION} characters.`
-  else if (/[\u0000-\u001f\u007f]/.test(description)) errors.description = 'Remove line breaks and control characters.'
+  else if (Array.from(description).some(char => char < ' ' || char === '\u007f')) {
+    errors.description = 'Remove line breaks and control characters.'
+  }
 
   if (!draft.counterpartyIban.trim()) errors.counterpartyIban = 'Enter the counterparty IBAN.'
   else if (!isValidIban(draft.counterpartyIban)) errors.counterpartyIban = 'Invalid IBAN. Check the letters and digits.'

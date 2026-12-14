@@ -1,6 +1,6 @@
 # Secure Ledger
 
-Secure Ledger records transactions for individual accounts. Filter a statement by date or sort it by amount. A correction is a new entry.
+Secure Ledger records transactions for individual accounts. Filter a statement by date or currency, then sort by date or amount. A correction is a new entry.
 
 ## Run locally
 
@@ -19,7 +19,7 @@ Open [localhost:3000](http://localhost:3000). Both demo accounts use `Password12
 
 If either port is busy, copy [.env.example](.env.example) to `.env` and set `WEB_PORT=13000` and `BACKEND_PORT=18080` before starting. Use [localhost:13000](http://localhost:13000) for the app and port `18080` for direct API calls.
 
-`docker compose down` keeps the data. Deleting the database volume erases the ledger.
+`docker compose down` keeps the data and the demo signing key in separate volumes. If you’re upgrading from the demo with a temporary key, sign in again once. Deleting the database volume erases the ledger.
 
 ## How requests reach the database
 
@@ -44,18 +44,19 @@ For individual requests, open [Swagger UI](http://localhost:8080/swagger-ui.html
 | Request | What to check |
 | --- | --- |
 | `POST /api/transactions` | The first write returns `201` and a `Location` header. An exact retry with the same `Idempotency-Key` returns `200` and the original ID. |
-| `GET /api/transactions?sortBy=amount&direction=asc` | Amounts increase across the page. Sorting compares the numbers without converting currencies. |
+| `GET /api/transactions?currency=EUR&sortBy=amount&direction=asc` | Only EUR entries appear, smallest first. Omit `currency` to sort amounts within each currency. |
 | `GET /api/transactions/{id}` | A missing ID and another account’s ID both return `404`. |
 
 ## Run the tests
 
-[CI](.github/workflows/checks.yml) uses Java 21, Node.js 24, Docker and Chrome. The backend tests start PostgreSQL with Testcontainers. The browser suite builds a separate Compose stack and removes its own volume when it finishes.
+[CI](.github/workflows/checks.yml) uses Java 21, Node.js 24, Docker and Chrome. The backend tests start PostgreSQL with Testcontainers. The browser suite builds a separate Compose stack and removes its own volumes when it finishes.
 
 ```sh
 cd backend
 ./mvnw test
 cd ../frontend
 npm ci
+npm run lint
 npm test
 npm run build
 npm run test:e2e

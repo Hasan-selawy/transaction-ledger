@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -37,13 +38,15 @@ class AuthController {
 	static final String REFRESH_COOKIE = "ledger_refresh";
 
 	private final AuthenticationManager authenticationManager;
+	private final LoginThrottle throttle;
 	private final UserRepository users;
 	private final TokenService tokens;
 	private final LedgerProperties.Jwt settings;
 
-	AuthController(AuthenticationManager authenticationManager, UserRepository users, TokenService tokens,
-			LedgerProperties properties) {
+	AuthController(AuthenticationManager authenticationManager, LoginThrottle throttle, UserRepository users,
+			TokenService tokens, LedgerProperties properties) {
 		this.authenticationManager = authenticationManager;
+		this.throttle = throttle;
 		this.users = users;
 		this.tokens = tokens;
 		this.settings = properties.jwt();
@@ -58,16 +61,20 @@ class AuthController {
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	@ApiResponse(responseCode = "422", description = "Missing or malformed fields",
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
-	ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
+	@ApiResponse(responseCode = "429", description = "Too many sign-in attempts. Retry after one minute.",
+			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
+	ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
 		String username = request.username().strip().toLowerCase(Locale.ROOT);
+		throttle.check(username, http.getRemoteAddr());
 		authenticationManager
 			.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(username, request.password()));
+		throttle.signedIn(username);
 		User user = users.findByUsername(username).orElseThrow(() -> new BadCredentialsException("Unknown user"));
 		return session(user, tokens.start(user));
 	}
 
 	@PostMapping("/refresh")
-	@Operation(summary = "Refresh the session", description = "Uses the refresh cookie; rotates it and returns a new access token.")
+	@Operation(summary = "Refresh the session", description = "Rotates the refresh cookie. Reusing a replaced cookie ends that session.")
 	@ApiResponse(responseCode = "200", description = "New access token")
 	@ApiResponse(responseCode = "401", description = "Missing, expired or invalid refresh cookie",
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))

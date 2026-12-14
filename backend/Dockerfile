@@ -9,10 +9,10 @@ COPY src src
 RUN sh mvnw -B -q package -DskipTests && cp target/ledger-*.jar app.jar
 
 FROM eclipse-temurin:21-jre
-RUN useradd --system --uid 10001 --no-create-home ledger
+RUN useradd --system --uid 10001 --no-create-home ledger && install -d -m 700 -o ledger /var/lib/ledger
 WORKDIR /app
 COPY --from=build /src/app.jar app.jar
+COPY entrypoint.sh .
 USER ledger
 EXPOSE 8080
-# An unset local demo secret must never resolve to a public signing key.
-ENTRYPOINT ["sh", "-ec", "export LEDGER_JWT_SECRET=${LEDGER_JWT_SECRET:-$(head -c 48 /dev/urandom | base64)}; exec java -XX:MaxRAMPercentage=75 -jar app.jar"]
+ENTRYPOINT ["sh", "entrypoint.sh"]

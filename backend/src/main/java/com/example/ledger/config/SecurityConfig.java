@@ -117,7 +117,7 @@ class SecurityConfig {
 		cors.setAllowedOrigins(properties.cors().allowedOrigins());
 		cors.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
 		cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
-		cors.setExposedHeaders(List.of("Location", "Idempotent-Replayed"));
+		cors.setExposedHeaders(List.of("Location", "Idempotent-Replayed", "Retry-After"));
 		// Needed so the browser sends the HttpOnly refresh cookie on cross-origin dev setups.
 		cors.setAllowCredentials(true);
 		cors.setMaxAge(Duration.ofHours(1));

@@ -96,8 +96,8 @@ const banded = (i: number) => Math.floor(i / 2) % 2 === 1
 
   <div v-else-if="!loading && rows.length === 0" class="flex flex-col items-center gap-3 px-6 py-16 text-center">
     <template v-if="filtered">
-      <p class="font-medium text-ink">No transactions in this date range.</p>
-      <button type="button" class="btn-quiet mt-1" @click="emit('clearFilter')">Clear dates</button>
+      <p class="font-medium text-ink">No transactions match these filters.</p>
+      <button type="button" class="btn-quiet mt-1" @click="emit('clearFilter')">Clear filters</button>
     </template>
     <template v-else>
       <p class="font-medium text-ink">No transactions yet.</p>

@@ -1,5 +1,6 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type { SortDirection, SortField, TransactionQuery } from '../api/transactions'
+import { CURRENCIES } from './validation'
 
 export const PAGE_SIZE = 20
 const MAX_OFFSET = 2_147_483_647 // JPA accepts a signed int for the first row.
@@ -8,6 +9,7 @@ export interface HistoryFilters {
   page: number
   sortBy: SortField
   direction: SortDirection
+  currency: string
   from: string
   to: string
 }
@@ -24,16 +26,18 @@ export function readFilters(query: LocationQuery): HistoryFilters {
     page: Number.isInteger(page) && page >= 0 && page * PAGE_SIZE <= MAX_OFFSET ? page : 0,
     sortBy: query.sort === 'amount' ? 'amount' : 'createdAt',
     direction: query.dir === 'asc' ? 'asc' : 'desc',
+    currency: typeof query.currency === 'string' && CURRENCIES.includes(query.currency) ? query.currency : '',
     from: calendarDate(query.from),
     to: calendarDate(query.to),
   }
 }
 
-export function urlQuery({ page, sortBy, direction, from, to }: HistoryFilters): LocationQueryRaw {
+export function urlQuery({ page, sortBy, direction, currency, from, to }: HistoryFilters): LocationQueryRaw {
   const query: LocationQueryRaw = {}
   if (page > 0) query.page = String(page + 1)
   if (sortBy !== 'createdAt') query.sort = sortBy
   if (direction !== 'desc') query.dir = direction
+  if (currency) query.currency = currency
   if (from) query.from = from
   if (to) query.to = to
   return query
@@ -47,5 +51,11 @@ function midnight(date: string, daysLater = 0) {
 }
 
 export function apiQuery(filters: HistoryFilters): TransactionQuery {
-  return { ...filters, size: PAGE_SIZE, from: midnight(filters.from), to: midnight(filters.to, 1) }
+  return {
+    ...filters,
+    size: PAGE_SIZE,
+    currency: filters.currency || undefined,
+    from: midnight(filters.from),
+    to: midnight(filters.to, 1),
+  }
 }

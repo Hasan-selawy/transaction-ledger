@@ -56,13 +56,17 @@ erDiagram
 
 The [migrations](backend/src/main/resources/db/migration) put the unique constraint on `(user_id, idempotency_key)`. Bob can use the same key as Alice. In Compose, Flyway runs as the database owner. The application role only has `SELECT` and `INSERT` on `transactions`.
 
-Pinia tracks the current session. The access token stays in memory for up to 15 minutes. A reload uses an HttpOnly refresh cookie. Each successful refresh replaces `refresh_id` and keeps the original eight-hour deadline. After 30 minutes without renewal the session expires. Sign-out removes the session row, so an outstanding access token stops working too.
+Pinia tracks the current session. The access token stays in memory for up to 15 minutes. A reload uses an HttpOnly refresh cookie. Each successful refresh replaces `refresh_id` and keeps the original eight-hour deadline. After 30 minutes without renewal the session expires.
+
+Sign-out and reuse of a replaced refresh cookie both delete the [session](backend/src/main/java/com/example/ledger/auth/SessionStore.java). The next request with that session’s access token or newest cookie fails with `401`. Other sessions on the same account stay open. The browser uses Web Locks where available so two tabs can take turns refreshing the cookie.
 
 ## Reading a statement
 
 Selecting 8 March 2026 in New York covers a 23-hour day. The [date filter](frontend/src/lib/historyQuery.ts) sends `from=2026-03-08T05:00:00Z` and `to=2026-03-09T04:00:00Z`. The query includes the start and excludes the end. An entry at the second midnight belongs to the next day.
 
-The default index starts with `user_id`, then `created_at DESC, id DESC`. The ID breaks ties when timestamps match. Amount sorting uses `(user_id, amount, id)`. Offset paging makes numbered links easy, but an insert can shift rows between page requests.
+The default index starts with `user_id`, then `created_at DESC, id DESC`. The ID breaks ties when timestamps match. Offset paging makes numbered links easy, but an insert can shift rows between page requests.
+
+Amount sorting groups rows alphabetically by currency code, then sorts the amounts within each currency. The ledger has no exchange rates. Choose a currency to compare one set of amounts across all pages. PostgreSQL applies both the date and currency filters before pagination.
 
 PostgreSQL stores `NUMERIC(19,4)`. The API uses `BigDecimal` and sends strings such as `"125.50"`. It accepts `125.5000` EUR and rejects `125.501` EUR with a field error (`422`). The browser preserves the returned decimal places.
 
@@ -70,6 +74,8 @@ The green bands group rows in pairs so you can follow a reference across to its 
 
 ## Running outside the demo
 
-Compose binds HTTP to loopback. Each backend restart signs users out unless you set `LEDGER_JWT_SECRET`. For a deployment, use HTTPS, `LEDGER_COOKIE_SECURE=true`, a private signing key of at least 32 random bytes and separate database credentials. Set `LEDGER_CORS_ORIGINS` to trusted origins. Keep the API behind the proxy so direct callers can’t bypass its login rate limit.
+Compose binds HTTP to loopback. The local demo generates its signing key once in the `demo-key` volume. Outside the demo, supply the same private `LEDGER_JWT_SECRET` to every backend instance. Generate it from at least 32 random bytes. Use HTTPS, `LEDGER_COOKIE_SECURE=true`, separate database credentials and trusted origins in `LEDGER_CORS_ORIGINS`.
+
+Spring [limits sign-ins](backend/src/main/java/com/example/ledger/auth/LoginThrottle.java) even on the direct API port. Each one-minute window allows five attempts per normalized username and 60 per connecting IP address. Successful authentication clears the username counter. PostgreSQL shares the counters across instances. Further attempts receive `429` with `Retry-After: 60`. Spring counts nginx as one peer and ignores client-supplied forwarding headers. nginx also enforces its own per-client limit.
 
 On a fresh volume, `LEDGER_DEMO_DATA=` skips both demo users and entries. Provision users separately and remove the demo login hints before deployment. Changing the setting leaves existing rows intact.

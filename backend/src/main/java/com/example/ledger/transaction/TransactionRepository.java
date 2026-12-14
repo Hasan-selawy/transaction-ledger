@@ -16,8 +16,9 @@ interface TransactionRepository extends Repository<Transaction, UUID> {
 	@Query("""
 			select t from Transaction t
 			where t.user.id = :userId and t.createdAt >= :start and t.createdAt < :end
+			and (:currency is null or t.currency = :currency)
 			""")
-	Page<Transaction> historyFor(UUID userId, Instant start, Instant end, Pageable pageable);
+	Page<Transaction> historyFor(UUID userId, Instant start, Instant end, String currency, Pageable pageable);
 
 	Optional<Transaction> findByIdAndUserId(UUID id, UUID userId);
 
