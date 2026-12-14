@@ -1,0 +1,21 @@
+# Build output
+backend/target/
+frontend/dist/
+frontend/node_modules/
+
+# Local env and editor files
+.env
+*.local
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Private handoffs, design workspace and confidential assignment
+STATE.md
+HANDOFF.md
+PRODUCT.md
+.impeccable/
+.planning/
+*Candidate Evaluation*.pdf
+*Transaction Ledger*.pdf

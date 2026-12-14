@@ -1,0 +1,74 @@
+name: secure-ledger
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ledger
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-ledger}
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<version>/
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledger"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    # PostgreSQL is reachable only inside the Compose network.
+
+  db-setup:
+    image: postgres:18-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: ledger
+      PGUSER: ledger
+      PGPASSWORD: ${DB_PASSWORD:-ledger}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-ledger-app}
+    volumes:
+      - ./database/bootstrap.sql:/bootstrap.sql:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/bootstrap.sql"]
+
+  backend:
+    build: ./backend
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/ledger
+      DB_USERNAME: ledger_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:-local-ledger-app}
+      SPRING_FLYWAY_USER: ledger
+      SPRING_FLYWAY_PASSWORD: ${DB_PASSWORD:-ledger}
+      LEDGER_JWT_SECRET: ${LEDGER_JWT_SECRET:-}
+      LEDGER_CORS_ORIGINS: ${LEDGER_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      LEDGER_DEMO_DATA: "${LEDGER_DEMO_DATA-,classpath:db/demo}"
+      # This profile publishes HTTP on loopback only. Use Secure cookies behind TLS.
+      LEDGER_COOKIE_SECURE: "${LEDGER_COOKIE_SECURE:-false}"
+    depends_on:
+      db-setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${BACKEND_PORT-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT-3000}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:

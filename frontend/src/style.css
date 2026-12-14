@@ -1,0 +1,180 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/*
+  Green-bar ledger sheet. Paper, mint bands, ink-navy figures, one deep ledger green for
+  the primary action and current state, vermilion only for errors.
+*/
+:root {
+  color-scheme: light;
+  --desk: oklch(0.955 0.008 165);
+  --paper: oklch(0.995 0.003 160);
+  --band: oklch(0.958 0.026 158);
+  --band-strong: oklch(0.915 0.05 158);
+  --rule: oklch(0.87 0.028 160);
+  --perforation: oklch(0.8 0.03 160);
+  --ink: oklch(0.27 0.05 258);
+  --ink-muted: oklch(0.47 0.035 252);
+  --ledger: oklch(0.45 0.1 158);
+  --ledger-strong: oklch(0.38 0.095 158);
+  --on-ledger: oklch(0.99 0.005 160);
+  --vermilion: oklch(0.53 0.19 32);
+  --vermilion-wash: oklch(0.96 0.03 32);
+  --shadow: oklch(0.35 0.04 160 / 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --desk: oklch(0.17 0.012 250);
+    --paper: oklch(0.205 0.014 250);
+    --band: oklch(0.245 0.03 165);
+    --band-strong: oklch(0.31 0.055 160);
+    --rule: oklch(0.32 0.025 200);
+    --perforation: oklch(0.38 0.03 180);
+    --ink: oklch(0.94 0.01 160);
+    --ink-muted: oklch(0.74 0.02 180);
+    --ledger: oklch(0.76 0.13 158);
+    --ledger-strong: oklch(0.82 0.12 158);
+    --on-ledger: oklch(0.2 0.03 160);
+    --vermilion: oklch(0.72 0.16 32);
+    --vermilion-wash: oklch(0.27 0.05 32);
+    --shadow: oklch(0 0 0 / 0.4);
+  }
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
+  --color-band: var(--band);
+  --color-band-strong: var(--band-strong);
+  --color-rule: var(--rule);
+  --color-perforation: var(--perforation);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ledger: var(--ledger);
+  --color-ledger-strong: var(--ledger-strong);
+  --color-on-ledger: var(--on-ledger);
+  --color-vermilion: var(--vermilion);
+  --color-vermilion-wash: var(--vermilion-wash);
+  --shadow-sheet: 0 1px 2px var(--shadow), 0 12px 32px -12px var(--shadow);
+}
+
+@layer base {
+  html {
+    background: var(--desk);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    accent-color: var(--ledger);
+    caret-color: var(--ledger);
+  }
+
+  ::selection {
+    background: var(--band-strong);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ledger);
+    outline-offset: 2px;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    opacity: 0.6;
+    cursor: pointer;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
+    }
+  }
+
+  * {
+    scrollbar-color: var(--perforation) transparent;
+  }
+}
+
+@layer components {
+  /* Figures: tabular, slashed-zero mono so columns of money line up digit for digit. */
+  .figures {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+    letter-spacing: -0.01em;
+  }
+
+  /* Tractor-feed margin: the punched strip down each edge of continuous-form paper. */
+  .tractor-feed {
+    background-image: radial-gradient(circle at center, var(--desk) 0 4px, var(--perforation) 4px 5px, transparent 5.5px);
+    background-size: 100% 24px;
+    background-position: center 12px;
+    background-repeat: repeat-y;
+  }
+}
+
+/* Shared controls as Tailwind utilities, so variants (hover:, md:) compose with them. */
+@utility field-input {
+  @apply w-full rounded-md border border-rule bg-paper px-3 py-2.5 text-[15px] text-ink transition-colors duration-150 outline-none placeholder:text-ink-muted/80 hover:border-perforation focus-visible:border-ledger focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ledger/40;
+
+  &[aria-invalid="true"] {
+    @apply border-vermilion focus-visible:outline-vermilion/40;
+  }
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium whitespace-nowrap transition duration-150 select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50;
+}
+
+@utility btn-primary {
+  @apply btn bg-ledger text-on-ledger hover:bg-ledger-strong;
+}
+
+@utility btn-quiet {
+  @apply btn border border-rule bg-paper text-ink hover:border-perforation hover:bg-band;
+}
+
+@keyframes entry-landed {
+  from {
+    background-color: var(--band-strong);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes sheet-feed {
+  from {
+    opacity: 0.4;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer[open] {
+    animation: drawer-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .entry-landed > * {
+    animation: entry-landed 1.8s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .sheet-feed {
+    animation: sheet-feed 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
