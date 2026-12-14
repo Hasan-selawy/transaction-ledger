@@ -4,7 +4,6 @@ import com.example.ledger.user.UserRepository;
 import com.example.ledger.validation.Ibans;
 import com.example.ledger.web.IdempotencyConflictException;
 import com.example.ledger.web.InvalidFieldException;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Optional;
@@ -22,7 +21,7 @@ public class TransactionService {
 
 	public static final int MAX_PAGE_SIZE = 100;
 
-	// Open bounds become far-past / far-future instants so one indexed query covers every filter combination.
+	// Supply missing bounds so the indexed column stays bare in the range predicate.
 	private static final Instant EARLIEST = Instant.parse("1970-01-01T00:00:00Z");
 	private static final Instant LATEST = Instant.parse("9999-12-31T00:00:00Z");
 	private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9_-]{8,64}$");
@@ -35,22 +34,11 @@ public class TransactionService {
 		this.users = users;
 	}
 
-	/**
-	 * Records a transaction for {@code userId}. With an idempotency key, a retry of the same request returns
-	 * the original entry instead of booking it twice; reusing the key for a different payload is a conflict.
-	 */
 	public CreateResult create(UUID userId, CreateTransactionRequest request, String idempotencyKey) {
 		if (idempotencyKey != null && !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
 			throw new InvalidFieldException("Idempotency-Key", "must be 8-64 characters of A-Z, a-z, 0-9, '-' or '_'");
 		}
-		int minorUnits = Currency.getInstance(request.currency()).getDefaultFractionDigits();
-		if (request.amount().stripTrailingZeros().scale() > minorUnits) {
-			throw new InvalidFieldException("amount",
-					"%s allows at most %d decimal places".formatted(request.currency(), minorUnits));
-		}
-		Transaction candidate = new Transaction(users.getReferenceById(userId), request.amount().setScale(minorUnits),
-				request.currency(), request.description().strip(), Ibans.normalize(request.counterpartyIban()),
-				idempotencyKey);
+		Transaction candidate = newEntry(userId, request, idempotencyKey);
 
 		if (idempotencyKey != null) {
 			Optional<Transaction> existing = transactions.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
@@ -62,7 +50,7 @@ public class TransactionService {
 			return new CreateResult(transactions.saveAndFlush(candidate), true);
 		}
 		catch (DataIntegrityViolationException ex) {
-			// Two concurrent requests with the same key: the unique constraint let exactly one insert through.
+			// A concurrent insert may have won. Read its row after saveAndFlush has rolled back.
 			if (idempotencyKey == null) {
 				throw ex;
 			}
@@ -70,6 +58,16 @@ public class TransactionService {
 				.map(original -> replay(original, candidate))
 				.orElseThrow(() -> ex);
 		}
+	}
+
+	private Transaction newEntry(UUID userId, CreateTransactionRequest request, String key) {
+		int digits = Currency.getInstance(request.currency()).getDefaultFractionDigits();
+		if (request.amount().stripTrailingZeros().scale() > digits) {
+			throw new InvalidFieldException("amount",
+					"%s allows at most %d decimal places".formatted(request.currency(), digits));
+		}
+		return new Transaction(users.getReferenceById(userId), request.amount().setScale(digits),
+				request.currency(), request.description().strip(), Ibans.normalize(request.counterpartyIban()), key);
 	}
 
 	@Transactional(readOnly = true)
@@ -88,10 +86,9 @@ public class TransactionService {
 			throw new InvalidFieldException("from", "must be before 'to'");
 		}
 		Sort.Direction dir = direction == SortDirection.asc ? Sort.Direction.ASC : Sort.Direction.DESC;
-		// id breaks ties so rows never repeat or vanish between pages.
-		Sort sort = Sort.by(dir, sortBy.name()).and(Sort.by(dir, "id"));
-		return transactions.findByUserIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(userId,
-				from == null ? EARLIEST : from, to == null ? LATEST : to, PageRequest.of(page, size, sort));
+		Sort sort = Sort.by(dir, sortBy.name(), "id");
+		return transactions.historyFor(userId, from == null ? EARLIEST : from, to == null ? LATEST : to,
+				PageRequest.of(page, size, sort));
 	}
 
 	@Transactional(readOnly = true)
@@ -113,7 +110,6 @@ public class TransactionService {
 	public record CreateResult(Transaction transaction, boolean created) {
 	}
 
-	/** Whitelist of sortable columns; anything else is rejected before it reaches the query. */
 	public enum SortField {
 		createdAt, amount
 	}

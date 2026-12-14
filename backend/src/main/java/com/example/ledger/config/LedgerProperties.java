@@ -10,7 +10,6 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-/** Typed, validated settings under {@code ledger.*}. A bad value stops startup instead of failing at runtime. */
 @Validated
 @ConfigurationProperties("ledger")
 public record LedgerProperties(@Valid @NotNull Jwt jwt, @Valid @NotNull Cors cors) {

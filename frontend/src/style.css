@@ -2,10 +2,6 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/*
-  Green-bar ledger sheet. Paper, mint bands, ink-navy figures, one deep ledger green for
-  the primary action and current state, vermilion only for errors.
-*/
 :root {
   color-scheme: light;
   --desk: oklch(0.955 0.008 165);
@@ -89,26 +85,18 @@
     cursor: pointer;
   }
 
-  @media (prefers-color-scheme: dark) {
-    input[type="date"]::-webkit-calendar-picker-indicator {
-      filter: invert(1);
-    }
-  }
-
   * {
     scrollbar-color: var(--perforation) transparent;
   }
 }
 
 @layer components {
-  /* Figures: tabular, slashed-zero mono so columns of money line up digit for digit. */
   .figures {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums slashed-zero;
     letter-spacing: -0.01em;
   }
 
-  /* Tractor-feed margin: the punched strip down each edge of continuous-form paper. */
   .tractor-feed {
     background-image: radial-gradient(circle at center, var(--desk) 0 4px, var(--perforation) 4px 5px, transparent 5.5px);
     background-size: 100% 24px;
@@ -117,7 +105,6 @@
   }
 }
 
-/* Shared controls as Tailwind utilities, so variants (hover:, md:) compose with them. */
 @utility field-input {
   @apply w-full rounded-md border border-rule bg-paper px-3 py-2.5 text-[15px] text-ink transition-colors duration-150 outline-none placeholder:text-ink-muted/80 hover:border-perforation focus-visible:border-ledger focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ledger/40;
 

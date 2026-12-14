@@ -3,7 +3,6 @@ import { computed, reactive, ref, watch } from 'vue'
 import { CURRENCIES, MAX_DESCRIPTION, minorUnits, validateDraft, type FieldErrors, type TransactionDraft } from '../lib/validation'
 import FormField from './FormField.vue'
 
-/** 422 field errors from the server, shown in the same slots as client errors. */
 const serverErrors = defineModel<FieldErrors>('serverErrors', { default: () => ({}) })
 const emit = defineEmits<{ submit: [draft: TransactionDraft] }>()
 
@@ -12,7 +11,6 @@ const touched = reactive<Partial<Record<keyof TransactionDraft, boolean>>>({})
 const attempted = ref(false)
 const clientErrors = computed(() => validateDraft(draft))
 
-// Show a field's error once it was left or a submit was attempted; server errors always show.
 function errorFor(field: keyof TransactionDraft): string | undefined {
   const local = attempted.value || touched[field] ? clientErrors.value[field] : undefined
   return local ?? serverErrors.value[field]
@@ -24,19 +22,17 @@ const amountPlaceholder = computed(() => {
 })
 const descriptionLength = computed(() => draft.description.trim().length)
 
-// A server error describes the value that was sent; once the user edits the field it no longer applies.
-watch(
-  () => ({ ...draft }),
-  (now, before) => {
-    const stale = (Object.keys(now) as (keyof TransactionDraft)[]).filter((k) => now[k] !== before[k] && serverErrors.value[k])
-    if (stale.length) serverErrors.value = Object.fromEntries(Object.entries(serverErrors.value).filter(([k]) => !stale.includes(k as keyof TransactionDraft)))
-  },
-)
+const fields = ['amount', 'currency', 'counterpartyIban', 'description'] as const
+for (const field of fields) {
+  watch(() => draft[field], () => {
+    if (serverErrors.value[field]) serverErrors.value = { ...serverErrors.value, [field]: undefined }
+  })
+}
 
 function submit() {
   attempted.value = true
-  if (Object.keys(clientErrors.value).length) {
-    const first = (['amount', 'currency', 'counterpartyIban', 'description'] as const).find((f) => clientErrors.value[f])
+  const first = fields.find((field) => clientErrors.value[field])
+  if (first) {
     document.getElementById(`tx-${first}`)?.focus()
     return
   }
@@ -78,7 +74,7 @@ function submit() {
       </FormField>
     </div>
 
-    <FormField id="tx-counterpartyIban" label="Counterparty IBAN" :error="errorFor('counterpartyIban')" hint="Spaces are fine. We check the IBAN's check digits.">
+    <FormField id="tx-counterpartyIban" label="Counterparty IBAN" :error="errorFor('counterpartyIban')" hint="You can paste the IBAN with spaces.">
       <template #default="{ describedBy, invalid }">
         <input
           id="tx-counterpartyIban"
@@ -88,7 +84,7 @@ function submit() {
           autocapitalize="characters"
           spellcheck="false"
           maxlength="42"
-          placeholder="e.g. MT84 MALT 0110 0001 2345 MTLC AST0 01S"
+          placeholder="DE89 3704 0044 0532 0130 00"
           :aria-invalid="invalid"
           :aria-describedby="describedBy"
           @blur="touched.counterpartyIban = true"
@@ -102,6 +98,7 @@ function submit() {
           id="tx-description"
           v-model="draft.description"
           class="field-input min-h-24 resize-y leading-relaxed"
+          placeholder="Invoice number or payment reference"
           rows="3"
           :maxlength="MAX_DESCRIPTION + 20"
           :aria-invalid="invalid"

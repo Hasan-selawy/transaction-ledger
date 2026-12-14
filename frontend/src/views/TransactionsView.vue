@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { PhPlus } from '@phosphor-icons/vue'
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter, type LocationQuery } from 'vue-router'
-import type { SortDirection, SortField, Transaction, TransactionQuery } from '../api/transactions'
+import { useRoute, useRouter } from 'vue-router'
+import type { SortDirection, SortField, Transaction } from '../api/transactions'
 import AppHeader from '../components/AppHeader.vue'
 import DateRangeFilter from '../components/DateRangeFilter.vue'
 import LedgerSheet from '../components/LedgerSheet.vue'
@@ -11,89 +11,46 @@ import SheetPager from '../components/SheetPager.vue'
 import { describeError } from '../composables/describeError'
 import { useToasts } from '../composables/useToasts'
 import { useTransactionPage } from '../composables/useTransactions'
-import { formatDate, startOfLocalDay, startOfNextLocalDay } from '../lib/format'
-
-const PAGE_SIZE = 20
-function calendarDate(value: string) {
-  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return ''
-  const day = new Date(value + 'T00:00:00Z')
-  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value ? value : ''
-}
+import { formatDate } from '../lib/format'
+import { apiQuery, PAGE_SIZE, readFilters, urlQuery, type HistoryFilters } from '../lib/historyQuery'
 
 const route = useRoute()
 const router = useRouter()
 const toasts = useToasts()
 
-// The URL is the source of truth for the view, so filters survive reloads and can be shared.
-interface ViewState {
-  page: number
-  sortBy: SortField
-  direction: SortDirection
-  from: string
-  to: string
+const state = computed(() => readFilters(route.query))
+const query = computed(() => apiQuery(state.value))
+const invalidRange = computed(() => Boolean(state.value.to && state.value.from > state.value.to))
+
+function update(patch: Partial<HistoryFilters>, replace = false) {
+  const query = urlQuery({ ...state.value, ...patch })
+  return replace ? router.replace({ query }) : router.push({ query })
 }
-
-function readState(q: LocationQuery): ViewState {
-  const str = (v: unknown) => (typeof v === 'string' ? v : '')
-  const page = Number(str(q.page))
-  return {
-    page: Number.isSafeInteger(page) && page > 0 && (page - 1) * PAGE_SIZE <= 2_147_483_647 ? page - 1 : 0,
-    sortBy: q.sort === 'amount' ? 'amount' : 'createdAt',
-    direction: q.dir === 'asc' ? 'asc' : 'desc',
-    from: calendarDate(str(q.from)),
-    to: calendarDate(str(q.to)),
-  }
-}
-
-const state = computed(() => readState(route.query))
-
-function update(patch: Partial<ViewState>, replace = false) {
-  const next = { ...state.value, ...patch }
-  void router[replace ? 'replace' : 'push']({
-    query: {
-      ...(next.page > 0 && { page: String(next.page + 1) }),
-      ...(next.sortBy !== 'createdAt' && { sort: next.sortBy }),
-      ...(next.direction !== 'desc' && { dir: next.direction }),
-      ...(next.from && { from: next.from }),
-      ...(next.to && { to: next.to }),
-    },
-  })
-}
-
-const invalidRange = computed(() => Boolean(state.value.from && state.value.to && state.value.from > state.value.to))
-const query = computed<TransactionQuery>(() => {
-  const { page, sortBy, direction, from, to } = state.value
-  return {
-    page,
-    size: PAGE_SIZE,
-    sortBy,
-    direction,
-    from: from ? startOfLocalDay(from) : undefined,
-    to: to ? startOfNextLocalDay(to) : undefined,
-  }
-})
 
 const list = useTransactionPage(query, invalidRange)
 const rows = computed(() => list.data.value?.content ?? [])
 const errorMessage = computed(() => (list.error.value ? describeError(list.error.value) : null))
 const filtered = computed(() => Boolean(state.value.from || state.value.to))
 
-// A page past the end (e.g. after narrowing the dates) snaps back to the last real page.
-watch(
-  () => list.data.value,
-  (data) => {
-    if (data && data.totalPages > 0 && state.value.page >= data.totalPages) update({ page: data.totalPages - 1 }, true)
-  },
-)
+watch(list.data, (data) => {
+  if (data && data.totalPages > 0 && state.value.page >= data.totalPages) {
+    void update({ page: data.totalPages - 1 }, true)
+  }
+})
 
 watch(list.error, (error) => {
   if (error && rows.value.length > 0) toasts.error(describeError(error))
 })
 
 function sort(field: SortField) {
-  const direction: SortDirection =
-    state.value.sortBy === field ? (state.value.direction === 'desc' ? 'asc' : 'desc') : 'desc'
-  update({ sortBy: field, direction, page: 0 })
+  const descending = state.value.sortBy === field && state.value.direction === 'desc'
+  update({ sortBy: field, direction: descending ? 'asc' : 'desc', page: 0 })
+}
+
+function changeSort(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  const [sortBy, direction] = value.split(':') as [SortField, SortDirection]
+  update({ sortBy, direction, page: 0 })
 }
 
 function clearDates() {
@@ -107,15 +64,15 @@ const drawerOpen = ref(false)
 const highlightId = ref<string | null>(null)
 
 function onCreated(tx: Transaction) {
-  const { from, to } = state.value
-  const outsideFilter = (from && Date.parse(startOfLocalDay(from)) > Date.parse(tx.createdAt)) || (to && Date.parse(startOfNextLocalDay(to)) <= Date.parse(tx.createdAt))
-  // Bring the newest entry into view: first page, newest first.
+  const { from, to } = query.value
+  const created = Date.parse(tx.createdAt)
+  const outsideFilter = (from && created < Date.parse(from)) || (to && created >= Date.parse(to))
   update({ page: 0, sortBy: 'createdAt', direction: 'desc' })
   highlightId.value = tx.id
   setTimeout(() => (highlightId.value = null), 2500)
-  toasts.success(
-    outsideFilter ? `Transaction recorded on ${formatDate(tx.createdAt)}. It is outside the dates you are viewing.` : 'Transaction recorded.',
-  )
+  toasts.success(outsideFilter
+    ? `Recorded on ${formatDate(tx.createdAt)}, outside this date range.`
+    : 'Transaction recorded.')
 }
 
 const sheet = ref<HTMLElement>()
@@ -124,7 +81,6 @@ watch(() => state.value.page, () => {
   sheet.value?.scrollIntoView({ block: 'start' })
 }, { flush: 'post' })
 
-const feedKey = computed(() => `${state.value.page}-${state.value.sortBy}-${state.value.direction}-${state.value.from}-${state.value.to}`)
 </script>
 
 <template>
@@ -139,41 +95,39 @@ const feedKey = computed(() => `${state.value.page}-${state.value.sortBy}-${stat
             <template v-if="invalidRange">Check the date range.</template>
             <template v-else-if="list.data.value">
               <span class="figures">{{ list.data.value.totalElements }}</span>
-              {{ list.data.value.totalElements === 1 ? 'entry' : 'entries' }}{{ filtered ? ' in the selected dates' : ' in your ledger' }}
+              {{ list.data.value.totalElements === 1 ? 'entry' : 'entries' }}{{ filtered ? ' in this date range' : ' total' }}
             </template>
             <template v-else-if="errorMessage">History unavailable</template>
-            <template v-else>Loading your ledger</template>
+            <template v-else>Loading transactions…</template>
           </p>
         </div>
 
         <div class="flex flex-wrap items-end gap-3">
           <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" @clear="clearDates" />
-          <label class="flex flex-col gap-1 text-[13px] font-medium text-ink-muted xl:hidden">
+          <label class="flex flex-col gap-1 text-[13px] font-medium text-ink-muted max-sm:grow lg:hidden">
             Sort
             <select
               class="field-input h-10 w-auto py-0 text-sm"
               :value="`${state.sortBy}:${state.direction}`"
-              @change="
-                (e) => {
-                  const [sortBy, direction] = (e.target as HTMLSelectElement).value.split(':') as [SortField, SortDirection]
-                  update({ sortBy, direction, page: 0 })
-                }
-              "
+              @change="changeSort"
             >
-              <option value="createdAt:desc">Newest first</option>
-              <option value="createdAt:asc">Oldest first</option>
-              <option value="amount:desc">Largest amount</option>
-              <option value="amount:asc">Smallest amount</option>
+              <optgroup label="Date">
+                <option value="createdAt:desc">Newest first</option>
+                <option value="createdAt:asc">Oldest first</option>
+              </optgroup>
+              <optgroup label="Amount">
+                <option value="amount:desc">High to low</option>
+                <option value="amount:asc">Low to high</option>
+              </optgroup>
             </select>
           </label>
-          <button type="button" class="btn-primary h-10 lg:ml-3" @click="drawerOpen = true">
-            <PhPlus :size="16" weight="bold" aria-hidden="true" />
+          <button type="button" class="btn-primary h-10 max-sm:grow max-sm:px-2 lg:ml-3" @click="drawerOpen = true">
+            <PhPlus :size="16" weight="bold" class="max-[23rem]:hidden" aria-hidden="true" />
             New transaction
           </button>
         </div>
       </div>
 
-      <!-- The sheet. Tractor-feed margins appear once there is room for them. -->
       <section
         v-if="!invalidRange"
         ref="sheet"
@@ -193,7 +147,7 @@ const feedKey = computed(() => `${state.value.page}-${state.value.sortBy}-${stat
             :sort-by="state.sortBy"
             :direction="state.direction"
             :highlight-id="highlightId"
-            :feed-key="feedKey"
+            :feed-key="route.fullPath"
             @sort="sort"
             @retry="list.refetch()"
             @create="drawerOpen = true"

@@ -3,6 +3,7 @@ package com.example.ledger;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -78,7 +79,6 @@ class TransactionApiTests {
 		String aliceTxId = createdId(alice, VALID_BODY, null);
 
 		mvc.perform(authed(get("/api/transactions/" + aliceTxId), alice)).andExpect(status().isOk());
-		// 404 rather than 403: bob cannot even learn that the id exists.
 		mvc.perform(authed(get("/api/transactions/" + aliceTxId), bob)).andExpect(status().isNotFound());
 		mvc.perform(authed(get("/api/transactions?size=100"), bob))
 			.andExpect(status().isOk())
@@ -126,6 +126,14 @@ class TransactionApiTests {
 	}
 
 	@Test
+	void theSameKeyCanBeUsedByTwoAccounts() throws Exception {
+		String key = UUID.randomUUID().toString();
+		String first = createdId(login("alice"), VALID_BODY, key);
+		String second = createdId(login("bob"), VALID_BODY, key);
+		assertNotEquals(first, second);
+	}
+
+	@Test
 	void refreshCookieRestoresSessionButIsNotABearerToken() throws Exception {
 		MvcResult login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"username\":\"bob\",\"password\":\"Password123!\"}"))
@@ -157,7 +165,7 @@ class TransactionApiTests {
 	@Test
 	void filtersByDateRangeAndSortsByAmount() throws Exception {
 		String token = login("bob");
-		Instant from = Instant.now().minus(1, ChronoUnit.SECONDS);
+		Instant from = Instant.now().truncatedTo(ChronoUnit.MICROS);
 		createdId(token, VALID_BODY.replace("1250.5", "30"), null);
 		createdId(token, VALID_BODY.replace("1250.5", "10"), null);
 		createdId(token, VALID_BODY.replace("1250.5", "20"), null);
@@ -178,6 +186,25 @@ class TransactionApiTests {
 	}
 
 	@Test
+	void historyIncludesTheStartButExcludesTheEnd() throws Exception {
+		String token = login("alice");
+		MvcResult entry = mvc.perform(authed(post("/api/transactions"), token)
+			.contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+			.andExpect(status().isCreated())
+			.andReturn();
+		String json = entry.getResponse().getContentAsString();
+		String id = JsonPath.read(json, "$.id");
+		String timestamp = JsonPath.read(json, "$.createdAt");
+
+		mvc.perform(authed(get("/api/transactions"), token).param("from", timestamp))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].id", hasItem(id)));
+		mvc.perform(authed(get("/api/transactions"), token).param("to", timestamp))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content[*].id", not(hasItem(id))));
+	}
+
+	@Test
 	void rejectsUnsafePagingAndSorting() throws Exception {
 		String token = login("alice");
 		mvc.perform(authed(get("/api/transactions?page=107374183&size=20"), token))
@@ -193,6 +220,9 @@ class TransactionApiTests {
 		mvc.perform(get("/v3/api-docs"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.openapi", containsString("3.0.")))
+			.andExpect(jsonPath("$.paths['/api/transactions'].get.responses['401'].content['application/problem+json']").exists())
+			.andExpect(jsonPath("$.paths['/api/transactions/{id}'].get.responses['400']").exists())
+			.andExpect(jsonPath("$.paths['/api/transactions'].post.responses['200'].headers['Idempotent-Replayed']").exists())
 			.andExpect(jsonPath("$.paths['/api/transactions'].post.responses['422'].content['application/problem+json'].schema").exists())
 			.andExpect(jsonPath("$.paths['/api/transactions'].post.responses['201'].headers.Location").exists())
 			.andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['401'].content['application/problem+json']").exists());

@@ -1,53 +1,75 @@
-# Design
+# Ledger design notes
 
-Secure Ledger's interface is a **green-bar continuous-form ledger sheet**: the paper accountants printed ledgers on. The history table is the product, so it is drawn as that sheet rather than wrapped in dashboard cards. Mode: Operate. Tokens live in `frontend/src/style.css`.
+## What happens if the response gets lost?
 
-## Color
+Alice records an invoice and loses her connection just after PostgreSQL commits. Her browser can’t tell whether the write succeeded. The [entry form](frontend/src/components/NewTransactionDrawer.vue) locks the details and keeps the original key so she can retry safely.
 
-Restrained: neutrals and paper bands, one accent. Light and dark follow `prefers-color-scheme`. Every value is an OKLCH custom property exposed to Tailwind through `@theme inline`.
+```mermaid
+sequenceDiagram
+    participant UI as Alice’s browser
+    participant API as Spring Boot
+    participant DB as PostgreSQL
+    UI->>API: POST invoice with key K
+    API->>DB: Insert for Alice with key K
+    DB-->>API: Saved as entry A
+    API--xUI: 201 Created (response lost)
+    UI->>API: Retry invoice with key K
+    API->>DB: Find Alice’s entry for K
+    DB-->>API: Entry A
+    API-->>UI: 200 OK, same entry
+```
 
-| Token | Role | Light | Dark |
-| --- | --- | --- | --- |
-| `desk` | page ground behind the sheet | `oklch(0.955 0.008 165)` | `oklch(0.17 0.012 250)` |
-| `paper` | the sheet, header, drawer | `oklch(0.995 0.003 160)` | `oklch(0.205 0.014 250)` |
-| `band` | green-bar band, hover fills | `oklch(0.958 0.026 158)` | `oklch(0.245 0.03 165)` |
-| `band-strong` | row hover, landed-entry flash, selection | `oklch(0.915 0.05 158)` | `oklch(0.31 0.055 160)` |
-| `rule` | hairlines, input borders | `oklch(0.87 0.028 160)` | `oklch(0.32 0.025 200)` |
-| `perforation` | dashed tear lines, tractor holes | `oklch(0.8 0.03 160)` | `oklch(0.38 0.03 180)` |
-| `ink` | text and figures | `oklch(0.27 0.05 258)` | `oklch(0.94 0.01 160)` |
-| `ink-muted` | secondary text, IBANs, labels | `oklch(0.47 0.035 252)` | `oklch(0.74 0.02 180)` |
-| `ledger` | **the only accent**: primary action, focus, current page, sort arrow | `oklch(0.45 0.1 158)` | `oklch(0.76 0.13 158)` |
-| `vermilion` | errors only | `oklch(0.53 0.19 32)` | `oklch(0.72 0.16 32)` |
+The [service](backend/src/main/java/com/example/ledger/transaction/TransactionService.java) compares the amount, currency, trimmed description and normalized IBAN. Different details under the same key return `409`. If two requests arrive together, the unique constraint lets one insert succeed. The other request reads the saved row after its insert rolls back.
 
-Rule: the accent never decorates. If something is green, it is either the action you can take or the state you are in.
+API clients can omit the key. Each such POST creates a separate entry. Reloading the page discards the in-memory key, so check history before submitting again.
 
-## Type
+## Who owns an entry?
 
-- **Geist Variable** (self-hosted via Fontsource) for all UI text. Fixed rem scale: page title 26-28px semibold at -0.025em, body 14-15px, labels 13px.
-- **Geist Mono Variable** with `tabular-nums slashed-zero` (`.figures`) for data only: amounts, IBANs, currency codes, times, counts. Money lines up digit for digit. Dates use the sans face with tabular numerals.
-- Amounts are right-aligned, `font-medium`, formatted from the exact decimal string with `Intl.NumberFormat`. Decimal places always match the currency.
+```mermaid
+erDiagram
+    users ||--o{ transactions : records
+    users ||--o{ ledger_sessions : opens
+    users {
+        uuid id PK
+        varchar username UK
+        varchar password_hash
+        timestamptz created_at
+    }
+    transactions {
+        uuid id PK
+        uuid user_id FK
+        numeric amount
+        varchar currency
+        varchar description
+        varchar counterparty_iban
+        varchar idempotency_key
+        timestamptz created_at
+    }
+    ledger_sessions {
+        uuid id PK
+        uuid user_id FK
+        uuid refresh_id
+        timestamptz last_renewed
+        timestamptz expires_at
+    }
+```
 
-## Material and layout
+The [migrations](backend/src/main/resources/db/migration) put the unique constraint on `(user_id, idempotency_key)`. Bob can use the same key as Alice. In Compose, Flyway runs as the database owner. The application role only has `SELECT` and `INSERT` on `transactions`.
 
-- **Bands:** rows are banded in pairs (`floor(i / 2) % 2`), the green-bar rhythm. On phones the same bands carry the slip layout.
-- **Tractor feed:** punched margins (`.tractor-feed`, radial-gradient holes on a 24px pitch) edge the sheet at `xl` widths and the sign-in paper panel. They only appear where there is room, never on phones.
-- **Perforation:** a 2px dashed `perforation` rule marks tear lines: above the pager and the drawer actions, and in the sign-in footnote.
-- **Elevation:** one shadow token (`shadow-sheet`) for the sheet, drawer and toasts. No border-plus-shadow ghost cards.
-- **Radius:** 6px (`rounded-md`) for controls, 8px (`rounded-lg`) for the sheet and toasts. Nothing is pill-shaped.
-- **Width:** content max 1400px. Gutters 16 / 24 / 40px.
+Pinia tracks the current session. The access token stays in memory for up to 15 minutes. A reload uses an HttpOnly refresh cookie. Each successful refresh replaces `refresh_id` and keeps the original eight-hour deadline. After 30 minutes without renewal the session expires. Sign-out removes the session row, so an outstanding access token stops working too.
 
-## Components
+## Reading a statement
 
-- `btn-primary` (ledger fill), `btn-quiet` (paper with hairline), plain ghost `btn` for toolbar actions. All press down 1px on `:active`, and disabled is 50% opacity.
-- `field-input`: label above, error below in vermilion with `aria-invalid`, focus ring in the accent (vermilion when invalid).
-- Sortable column headers show a neutral double arrow at rest and an accent arrow when active. They set `aria-sort`.
-- The new-transaction drawer is a native `<dialog>` pinned right, full-height, max 30rem, and full width on phones.
-- Toasts appear bottom-right, at most four at a time. Errors use `role="alert"`.
+Selecting 8 March 2026 in New York covers a 23-hour day. The [date filter](frontend/src/lib/historyQuery.ts) sends `from=2026-03-08T05:00:00Z` and `to=2026-03-09T04:00:00Z`. The query includes the start and excludes the end. An entry at the second midnight belongs to the next day.
 
-## Motion
+The default index starts with `user_id`, then `created_at DESC, id DESC`. The ID breaks ties when timestamps match. Amount sorting uses `(user_id, amount, id)`. Offset paging makes numbered links easy, but an insert can shift rows between page requests.
 
-State only, 150-250ms, `cubic-bezier(0.16, 1, 0.3, 1)`, and all of it is off under `prefers-reduced-motion`.
+PostgreSQL stores `NUMERIC(19,4)`. The API uses `BigDecimal` and sends strings such as `"125.50"`. It accepts `125.5000` EUR and rejects `125.501` EUR with a field error (`422`). The browser preserves the returned decimal places.
 
-- **Signature:** a newly recorded entry lands at the top of the sheet in `band-strong` and fades to its band over 1.8s.
-- Page, sort and filter changes "feed" the sheet: a 6px rise and fade-in over 200ms. While the next page loads, the current one dims to 60%.
-- The drawer slides 24px in from the right.
+The green bands group rows in pairs so you can follow a reference across to its amount. Below 1024 px, a sort menu replaces the column buttons. On phones the amount sits beside the date, leaving the full width for the reference and IBAN.
+
+## Running outside the demo
+
+Compose binds HTTP to loopback. Each backend restart signs users out unless you set `LEDGER_JWT_SECRET`. For a deployment, use HTTPS, `LEDGER_COOKIE_SECURE=true`, a private signing key of at least 32 random bytes and separate database credentials. Set `LEDGER_CORS_ORIGINS` to trusted origins. Keep the API behind the proxy so direct callers can’t bypass its login rate limit.
+
+On a fresh volume, `LEDGER_DEMO_DATA=` skips both demo users and entries. Provision users separately and remove the demo login hints before deployment. Changing the setting leaves existing rows intact.

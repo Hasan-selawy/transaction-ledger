@@ -5,16 +5,19 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
-/** Every read is scoped by user id; there is deliberately no unscoped finder for the API to misuse. */
+/** Keep the owner in every lookup, including retries. */
 interface TransactionRepository extends Repository<Transaction, UUID> {
 
 	Transaction saveAndFlush(Transaction transaction);
 
-	/** Half-open range [from, to). Served by idx_transactions_user_created_at. */
-	Page<Transaction> findByUserIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(UUID userId, Instant from,
-			Instant to, Pageable pageable);
+	@Query("""
+			select t from Transaction t
+			where t.user.id = :userId and t.createdAt >= :start and t.createdAt < :end
+			""")
+	Page<Transaction> historyFor(UUID userId, Instant start, Instant end, Pageable pageable);
 
 	Optional<Transaction> findByIdAndUserId(UUID id, UUID userId);
 

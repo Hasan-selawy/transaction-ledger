@@ -24,12 +24,18 @@ describe('validateAmount', () => {
     expect(validateAmount('1.00000', 'EUR')).toBeDefined()
   })
 
-  it('rejects zero, negatives, junk and too many decimals', () => {
-    expect(validateAmount('0.00', 'EUR')).toMatch(/greater than zero/)
-    expect(validateAmount('-5', 'EUR')).toBeDefined()
-    expect(validateAmount('12,50', 'EUR')).toBeDefined()
+  it.each(['0.00', '-5', '-0.01'])('explains why %s is too small', (amount) => {
+    expect(validateAmount(amount, 'EUR')).toMatch(/greater than zero/)
+  })
+
+  it('distinguishes a decimal separator from a currency precision error', () => {
+    expect(validateAmount('12,50', 'EUR')).toMatch(/decimal point/)
     expect(validateAmount('10.001', 'EUR')).toMatch(/2 decimal places/)
     expect(validateAmount('10.5', 'JPY')).toMatch(/no decimal places/)
+  })
+
+  it('accepts the limit and rejects larger amounts', () => {
+    expect(validateAmount('1000000000.00', 'EUR')).toBeUndefined()
     expect(validateAmount('1000000001', 'EUR')).toMatch(/exceed/)
   })
 })

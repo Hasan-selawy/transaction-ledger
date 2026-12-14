@@ -1,6 +1,3 @@
-// The single place the app talks HTTP. Components and stores call the typed functions in
-// api/auth.ts and api/transactions.ts, never fetch directly.
-
 export interface FieldViolation {
   field: string
   message: string
@@ -24,20 +21,17 @@ export class ApiError extends Error {
     this.problem = problem
   }
 
-  /** Field-level messages keyed by field name, for inline form errors. */
   get fieldErrors(): Record<string, string> {
     return Object.fromEntries((this.problem.errors ?? []).map((e) => [e.field, e.message]))
   }
 }
 
 interface AuthHooks {
-  /** Returns a fresh access token, or null when the session cannot be renewed. */
   refresh: () => Promise<string | null>
   session: () => string | null
   onSessionExpired: () => void
 }
 
-// The access token lives only in this module's memory: never in localStorage, never in a cookie.
 let accessToken: string | null = null
 let authHooks: AuthHooks | null = null
 let refreshInFlight: Promise<string | null> | null = null
@@ -69,7 +63,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   let response = await send(path, options, auth)
 
   if (response.status === 401 && auth && authHooks && originalSession && originalSession === authHooks.session()) {
-    // Concurrent 401s share one refresh call.
+    // Another tab can switch accounts during refresh. Never replay a write under the new session.
     refreshInFlight ??= authHooks.refresh().finally(() => (refreshInFlight = null))
     if ((await refreshInFlight) && originalSession === authHooks.session()) {
       response = await send(path, options, auth)

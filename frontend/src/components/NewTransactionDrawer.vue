@@ -18,9 +18,8 @@ const serverErrors = ref<FieldErrors>({})
 const failure = ref<string | null>(null)
 const create = useCreateTransaction()
 
-// After a lost response, only the exact original request is safe to retry.
-const uncertain = ref(false)
-const conflict = ref(false)
+// Only an exact retry is safe after a lost response. A conflict rules out even that.
+const mode = ref<'editing' | 'retry' | 'conflict'>('editing')
 let idempotencyKey = randomKey()
 let disposed = false
 onUnmounted(() => { disposed = true })
@@ -38,8 +37,7 @@ watch(open, async (isOpen) => {
 function reset() {
   serverErrors.value = {}
   failure.value = null
-  uncertain.value = false
-  conflict.value = false
+  mode.value = 'editing'
   idempotencyKey = randomKey()
   formKey.value++
 }
@@ -47,13 +45,13 @@ function reset() {
 function close() {
   if (create.isPending.value) return
   open.value = false
-  if (!uncertain.value && !conflict.value) reset()
+  if (mode.value === 'editing') reset()
 }
 
 async function submit(draft: TransactionDraft) {
-  if (create.isPending.value || conflict.value) return
+  if (create.isPending.value || mode.value === 'conflict') return
   if (!navigator.onLine) {
-    failure.value = 'You are offline. Reconnect and submit when ready.'
+    failure.value = 'You’re offline. Reconnect before recording this transaction.'
     return
   }
   failure.value = null
@@ -66,17 +64,16 @@ async function submit(draft: TransactionDraft) {
     emit('created', transaction)
   } catch (error) {
     if (disposed) return
-    if (error instanceof ApiError && error.status === 409) {
-      conflict.value = true
+    if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
+      mode.value = 'retry'
+      failure.value = 'This transaction may already be recorded. Check your history or retry with the same details.'
+    } else if (error.status === 409) {
+      mode.value = 'conflict'
       failure.value = describeError(error)
-    } else if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
-      uncertain.value = true
-      failure.value = 'We could not confirm the result. Check your history or retry these exact details.'
     } else if (error.status === 422) {
       serverErrors.value = error.fieldErrors as FieldErrors
-      failure.value = 'Some details need fixing. See the highlighted fields.'
-    } else if (error instanceof ApiError && error.status === 401) {
-      // The http layer has already sent the user to sign in.
+      failure.value = 'Check the highlighted fields.'
+    } else if (error.status === 401) {
       open.value = false
     } else {
       failure.value = describeError(error)
@@ -107,19 +104,24 @@ async function submit(draft: TransactionDraft) {
           <PhWarningOctagon :size="18" weight="duotone" class="mt-px shrink-0 text-vermilion" aria-hidden="true" />
           {{ failure }}
         </div>
-        <button v-if="uncertain || conflict" class="btn-quiet mb-4" type="button" :disabled="create.isPending.value" @click="reset">
+        <button v-if="mode !== 'editing'" class="btn-quiet mb-4 whitespace-normal" type="button" :disabled="create.isPending.value" @click="reset">
           I checked my history. Start a new transaction
         </button>
-        <fieldset :disabled="create.isPending.value || uncertain || conflict" class="min-w-0">
+        <fieldset :disabled="create.isPending.value || mode !== 'editing'" class="min-w-0">
           <TransactionForm :key="formKey" v-model:server-errors="serverErrors" @submit="submit" />
         </fieldset>
+        <p v-if="mode === 'editing'" class="mt-5 text-[13px] text-ink-muted">
+          Once recorded, this entry can’t be edited or deleted.
+        </p>
       </div>
 
       <footer class="flex flex-col-reverse gap-2 border-t-2 border-dashed border-perforation px-6 py-4 sm:flex-row sm:justify-end">
-        <button type="button" class="btn-quiet" :disabled="create.isPending.value" @click="close">{{ uncertain || conflict ? 'Review history' : 'Cancel' }}</button>
-        <button v-if="!conflict" type="submit" form="new-transaction-form" class="btn-primary" :disabled="create.isPending.value">
+        <button type="button" class="btn-quiet" :disabled="create.isPending.value" @click="close">
+          {{ mode === 'editing' ? 'Cancel' : 'Review history' }}
+        </button>
+        <button v-if="mode !== 'conflict'" type="submit" form="new-transaction-form" class="btn-primary" :disabled="create.isPending.value">
           <PhSpinnerGap v-if="create.isPending.value" :size="18" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {{ create.isPending.value ? 'Recording' : uncertain ? 'Retry original transaction' : 'Record transaction' }}
+          {{ create.isPending.value ? 'Recording' : mode === 'retry' ? 'Retry original transaction' : 'Record transaction' }}
         </button>
       </footer>
     </div>

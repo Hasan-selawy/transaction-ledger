@@ -43,8 +43,7 @@ class SecurityConfig {
 	@Bean
 	SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
 		http
-			// Stateless bearer-token API: no session, so no session-riding CSRF. The only cookie is the
-			// refresh token, which is SameSite=Strict and scoped to /api/auth.
+			// Ledger endpoints require a bearer token. Only /api/auth uses the SameSite=Strict cookie.
 			.csrf(csrf -> csrf.disable())
 			.cors(Customizer.withDefaults())
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -86,7 +85,6 @@ class SecurityConfig {
 		return new NimbusJwtEncoder(new ImmutableSecret<>(jwtSigningKey));
 	}
 
-	/** Decoder used by the resource server: only accepts access tokens, never refresh tokens. */
 	@Bean
 	JwtDecoder jwtDecoder(SecretKey jwtSigningKey, TokenService tokens) {
 		NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(jwtSigningKey).macAlgorithm(MacAlgorithm.HS256).build();

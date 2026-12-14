@@ -12,7 +12,7 @@ export function useTransactionPage(query: Ref<TransactionQuery>, invalidRange: R
     enabled: computed(() => auth.isAuthenticated && !invalidRange.value),
     queryKey: computed(() => [KEY, auth.userId, auth.sessionId, query.value] as const),
     queryFn: () => listTransactions(query.value),
-    // Keep the current sheet on screen while the next page loads, so the table never collapses.
+    // Previous rows are safe to display only within the same session.
     placeholderData: (data, prev) => prev?.queryKey[2] === auth.sessionId ? data : undefined,
   })
 }

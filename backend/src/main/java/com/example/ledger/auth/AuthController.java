@@ -29,10 +29,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Short-lived access token in the response body (the SPA keeps it in memory only), long-lived refresh
- * token in an HttpOnly cookie so a page reload can restore the session without exposing it to scripts.
- */
 @RestController
 @RequestMapping("/api/auth")
 @Tag(name = "Authentication")

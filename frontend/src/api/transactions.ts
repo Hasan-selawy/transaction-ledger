@@ -1,10 +1,9 @@
-import type { TransactionDraft } from '../lib/validation'
-import { normalizeIban } from '../lib/validation'
+import { normalizeIban, type TransactionDraft } from '../lib/validation'
 import { request } from './http'
 
 export interface Transaction {
   id: string
-  /** Exact decimal string, e.g. "1250.00". Never parsed into a float. */
+  /** Includes the currency's trailing zeros. */
   amount: string
   currency: string
   description: string
@@ -53,5 +52,6 @@ export async function createTransaction(draft: TransactionDraft, idempotencyKey:
     description: draft.description.trim(),
     counterpartyIban: normalizeIban(draft.counterpartyIban),
   }
-  return (await request<Transaction>('/transactions', { method: 'POST', body, headers: { 'Idempotency-Key': idempotencyKey } })).data
+  const headers = { 'Idempotency-Key': idempotencyKey }
+  return (await request<Transaction>('/transactions', { method: 'POST', body, headers })).data
 }

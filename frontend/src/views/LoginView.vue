@@ -17,8 +17,16 @@ const errors = reactive<{ username?: string; password?: string }>({})
 const failure = ref<string | null>(null)
 const submitting = ref(false)
 
-// Sample rows for the paper panel: illustrative only, not account data.
-const sampleRows = ['Office rent', 'Supplier invoice', 'Card settlement', 'Payroll batch', 'Software licence', 'Consulting fee']
+const sampleRows = [
+  ['Invoice 2041', '1,250.50'],
+  ['Studio rent', '2,100.00'],
+  ['Courier · ref 388', '46.20'],
+  ['Equipment lease', '315.00'],
+  ['Print run 72', '684.75'],
+  ['Hosting renewal', '96.00'],
+  ['Invoice 2038', '3,460.00'],
+  ['Train tickets', '82.40'],
+]
 
 async function submit() {
   errors.username = form.username.trim() ? undefined : 'Enter your username.'
@@ -29,8 +37,9 @@ async function submit() {
   submitting.value = true
   try {
     await auth.login(form.username, form.password)
-    const redirect = typeof route.query.redirect === 'string' && /^\/transactions(?:\?|$)/.test(route.query.redirect) ? route.query.redirect : '/transactions'
-    await router.replace(redirect)
+    const { redirect } = route.query
+    const valid = typeof redirect === 'string' && /^\/transactions(?:\?|$)/.test(redirect)
+    await router.replace(valid ? redirect : '/transactions')
   } catch (error) {
     form.password = ''
     failure.value =
@@ -43,26 +52,33 @@ async function submit() {
 
 <template>
   <main class="grid min-h-[100dvh] md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-    <!-- The paper: a strip of green-bar continuous form, the product's own material. -->
-    <section aria-hidden="true" class="relative hidden overflow-hidden border-r border-rule bg-paper md:block">
+    <section aria-hidden="true" class="relative hidden overflow-hidden border-r border-rule bg-paper pl-7 md:block">
       <div class="tractor-feed absolute inset-y-0 left-0 w-7 border-r border-dashed border-perforation" />
-      <div class="absolute inset-y-0 left-7 right-0 pt-[18vh]">
-        <div v-for="(row, i) in [...sampleRows, ...sampleRows]" :key="i" class="flex h-14 items-center justify-between px-10 text-sm text-ink-muted" :class="Math.floor(i / 2) % 2 === 0 ? 'bg-band' : ''">
-          <span>{{ row }}</span>
-          <span class="figures">{{ (1180 + i * 347.25).toFixed(2) }}</span>
+      <div class="px-6 pt-10 lg:px-10">
+        <BrandMark />
+        <div class="mt-16 flex justify-between pb-3 text-[13px] font-medium text-ink-muted">
+          <span>Sample entries</span>
+          <span>Amount (EUR)</span>
         </div>
       </div>
-      <div class="absolute inset-x-0 top-0 bg-gradient-to-b from-paper via-paper/95 to-transparent px-12 pt-12 pb-16">
-        <BrandMark />
+      <div class="border-y border-dashed border-perforation">
+        <div
+          v-for="([description, amount], i) in sampleRows"
+          :key="description"
+          class="flex h-14 items-center justify-between px-6 text-sm lg:px-10"
+          :class="i % 4 < 2 ? 'bg-band' : ''"
+        >
+          <span>{{ description }}</span>
+          <span class="figures">{{ amount }}</span>
+        </div>
       </div>
     </section>
 
-    <section class="flex flex-col px-5 py-8 sm:px-10 md:justify-center md:px-16 lg:px-24">
+    <section class="flex flex-col items-center px-5 py-8 sm:px-10 md:justify-center">
       <div class="mb-10 md:hidden"><BrandMark /></div>
 
       <div class="w-full max-w-sm">
         <h1 class="text-[28px] leading-tight font-semibold tracking-[-0.025em] text-balance text-ink">Sign in to your ledger</h1>
-        <p class="mt-2 text-[15px] text-ink-muted">Record transactions and review your history.</p>
 
         <div
           v-if="failure"
@@ -113,10 +129,12 @@ async function submit() {
           </button>
         </form>
 
-        <p class="mt-8 border-t border-dashed border-perforation pt-5 text-[13px] leading-relaxed text-ink-muted">
-          Local demo accounts: <span class="figures text-ink">alice</span> or <span class="figures text-ink">bob</span>, password
-          <span class="figures text-ink">Password123!</span>
-        </p>
+        <dl class="mt-8 grid grid-cols-[1fr_auto] gap-y-1.5 border-t border-dashed border-perforation pt-5 text-[13px]">
+          <dt class="text-ink-muted">Demo accounts</dt>
+          <dd class="figures text-right">alice <span class="font-sans text-ink-muted">or</span> bob</dd>
+          <dt class="text-ink-muted">Demo password</dt>
+          <dd class="figures text-right">Password123!</dd>
+        </dl>
       </div>
     </section>
   </main>

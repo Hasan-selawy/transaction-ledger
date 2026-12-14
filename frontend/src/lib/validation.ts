@@ -1,6 +1,3 @@
-// Client-side mirror of the backend rules (CreateTransactionRequest + TransactionService).
-// The server stays the authority; this only gives faster, field-level feedback.
-
 export const MAX_AMOUNT = 1_000_000_000
 export const MAX_DESCRIPTION = 140
 
@@ -13,7 +10,7 @@ export interface TransactionDraft {
 
 export type FieldErrors = Partial<Record<keyof TransactionDraft, string>>
 
-// The form offers a curated subset. Intl currency data differs between browsers.
+// Match the API even when the browser uses different currency data (e.g. MGA).
 const CURRENCY_DIGITS: Record<string, number> = {
   EUR: 2, USD: 2, GBP: 2, CHF: 2, SEK: 2, NOK: 2, DKK: 2, PLN: 2, CZK: 2, HUF: 2,
   JPY: 0, BHD: 3, CLF: 4, MGA: 2,
@@ -44,11 +41,11 @@ export function isValidIban(raw: string): boolean {
 export function validateAmount(amount: string, currency: string): string | undefined {
   const value = amount.trim()
   if (!value) return 'Enter an amount.'
-  if (!/^\d+(\.\d+)?$/.test(value)) return 'Use digits with an optional decimal point, e.g. 1250.00.'
-  const [whole, fraction = ''] = value.split('.')
-  if (/^0*$/.test(whole) && /^0*$/.test(fraction)) return 'Amount must be greater than zero.'
-  if (Number(value) > MAX_AMOUNT) return 'Amount cannot exceed 1,000,000,000 per transaction.'
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return 'Use digits and a decimal point, for example 1250.50.'
+  const [, fraction = ''] = value.split('.')
+  if (value.startsWith('-') || !/[1-9]/.test(value)) return 'Amount must be greater than zero.'
   if (fraction.length > 4) return 'Enter at most four digits after the decimal point.'
+  if (Number(value) > MAX_AMOUNT) return 'Amount cannot exceed 1,000,000,000 per transaction.'
   const units = minorUnits(currency)
   const decimals = fraction.replace(/0+$/, '').length
   if (units !== null && decimals > units) {
@@ -67,13 +64,12 @@ export function validateDraft(draft: TransactionDraft): FieldErrors {
   else if (minorUnits(draft.currency) === null) errors.currency = 'Use an ISO 4217 code, e.g. EUR.'
 
   const description = draft.description.trim()
-  if (!description) errors.description = 'Add a description so you can recognise this later.'
-  else if (description.length > MAX_DESCRIPTION) errors.description = `Keep it to ${MAX_DESCRIPTION} characters.`
-  // eslint-disable-next-line no-control-regex
+  if (!description) errors.description = 'Enter a description.'
+  else if (description.length > MAX_DESCRIPTION) errors.description = `Use up to ${MAX_DESCRIPTION} characters.`
   else if (/[\u0000-\u001f\u007f]/.test(description)) errors.description = 'Remove line breaks and control characters.'
 
   if (!draft.counterpartyIban.trim()) errors.counterpartyIban = 'Enter the counterparty IBAN.'
-  else if (!isValidIban(draft.counterpartyIban)) errors.counterpartyIban = 'This IBAN is not valid. Check for a mistyped character.'
+  else if (!isValidIban(draft.counterpartyIban)) errors.counterpartyIban = 'Invalid IBAN. Check the letters and digits.'
 
   return errors
 }

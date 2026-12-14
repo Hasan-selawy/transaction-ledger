@@ -1,10 +1,6 @@
-<script setup lang="ts">
-import { PhShieldCheck } from '@phosphor-icons/vue'
-</script>
-
 <template>
   <span class="inline-flex items-center gap-2 font-semibold tracking-[-0.02em] text-ink">
-    <PhShieldCheck :size="22" weight="duotone" class="text-ledger" aria-hidden="true" />
+    <img src="/favicon.svg" alt="" width="24" height="24" />
     Secure Ledger
   </span>
 </template>

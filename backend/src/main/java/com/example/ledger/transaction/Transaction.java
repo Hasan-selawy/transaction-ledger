@@ -16,7 +16,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.hibernate.annotations.Immutable;
 
-/** A ledger entry. Immutable once written: corrections are new entries, never edits. */
 @Entity
 @Immutable
 @Table(name = "transactions")
@@ -59,7 +58,7 @@ public class Transaction {
 		this.description = description;
 		this.counterpartyIban = counterpartyIban;
 		this.idempotencyKey = idempotencyKey;
-		// Postgres stores microseconds; truncate so the value we return equals the value we read back later.
+		// Match PostgreSQL precision so a retry returns the same timestamp as the first POST.
 		this.createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
 	}
 

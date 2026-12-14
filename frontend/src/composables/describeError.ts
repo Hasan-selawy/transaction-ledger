@@ -1,24 +1,23 @@
 import { ApiError } from '../api/http'
 
-/** Plain-language message for an API failure, by status. */
 export function describeError(error: unknown): string {
-  if (!(error instanceof ApiError)) return 'Something unexpected happened. Please try again.'
+  if (!(error instanceof ApiError)) return 'The request failed. Try again.'
   switch (error.status) {
     case 0:
       return 'Cannot reach the server. Check your connection and try again.'
     case 401:
       return 'Your session has ended. Sign in again to continue.'
     case 403:
-      return 'You do not have access to this.'
+      return 'Your account doesn’t have permission for this request.'
     case 409:
       return 'An earlier transaction used this reference. Check your history before starting another.'
     case 429:
       return 'Too many sign-in attempts. Wait a minute and try again.'
     case 422:
-      return error.problem.detail ?? 'Some details need fixing.'
+      return error.problem.detail ?? 'Check the highlighted fields.'
     default:
       return error.status >= 500
-        ? 'The server could not complete the request. Please try again.'
+        ? 'The server couldn’t complete the request. Try again in a moment.'
         : (error.problem.detail ?? 'The request could not be completed.')
   }
 }

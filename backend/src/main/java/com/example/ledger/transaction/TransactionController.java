@@ -1,14 +1,14 @@
 package com.example.ledger.transaction;
 
 import com.example.ledger.config.OpenApiConfig;
+import com.example.ledger.config.OpenApiConfig.ApiProblem;
 import com.example.ledger.transaction.TransactionService.SortDirection;
 import com.example.ledger.transaction.TransactionService.SortField;
-import com.example.ledger.config.OpenApiConfig.ApiProblem;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,14 +30,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * The owner is always the token's subject. No endpoint accepts a user id from the client, which is what
- * closes off Broken Object Level Authorization.
- */
 @RestController
 @RequestMapping("/api/transactions")
 @Tag(name = "Transactions")
 @SecurityRequirement(name = OpenApiConfig.BEARER)
+@ApiResponse(responseCode = "400", description = "Malformed request or parameter",
+		content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
+@ApiResponse(responseCode = "401", description = "Missing or invalid access token",
+		content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 class TransactionController {
 
 	private final TransactionService service;
@@ -52,13 +52,9 @@ class TransactionController {
 			headers = @Header(name = "Location", schema = @Schema(type = "string", format = "uri-reference")))
 	@ApiResponse(responseCode = "200", description = "Replay of an earlier request with the same Idempotency-Key",
 			headers = @Header(name = "Idempotent-Replayed", schema = @Schema(type = "boolean")))
-	@ApiResponse(responseCode = "400", description = "Invalid request syntax or parameter",
-			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
-	@ApiResponse(responseCode = "401", description = "Missing or invalid access token",
-			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	@ApiResponse(responseCode = "409", description = "Idempotency-Key reused with a different payload",
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
-	@ApiResponse(responseCode = "422", description = "Validation failed; see `errors`",
+	@ApiResponse(responseCode = "422", description = "Invalid fields are listed in `errors`",
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	ResponseEntity<TransactionResponse> create(@AuthenticationPrincipal Jwt jwt,
 			@Parameter(description = "Client-generated key (8-64 chars) that makes retries safe")
@@ -76,10 +72,6 @@ class TransactionController {
 	@Operation(summary = "List my transactions", description = "Paginated, newest first by default. "
 			+ "`from` is inclusive and `to` is exclusive (ISO-8601 instants, e.g. 2026-01-01T00:00:00Z).")
 	@ApiResponse(responseCode = "200", description = "A page of transactions")
-	@ApiResponse(responseCode = "400", description = "Invalid request syntax or parameter",
-			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
-	@ApiResponse(responseCode = "401", description = "Missing or invalid access token",
-			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	@ApiResponse(responseCode = "422", description = "Invalid paging or date range",
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	PageResponse<TransactionResponse> list(@AuthenticationPrincipal Jwt jwt,
@@ -96,12 +88,8 @@ class TransactionController {
 
 	@GetMapping("/{id}")
 	@Operation(summary = "Get one of my transactions",
-			description = "Another user's transaction returns 404, not 403, so ids cannot be probed.")
+			description = "Missing entries and entries owned by another user both return 404.")
 	@ApiResponse(responseCode = "200", description = "The transaction")
-	@ApiResponse(responseCode = "400", description = "Invalid transaction id",
-			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
-	@ApiResponse(responseCode = "401", description = "Missing or invalid access token",
-			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	@ApiResponse(responseCode = "404", description = "No such transaction for this user",
 			content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ApiProblem.class)))
 	TransactionResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {

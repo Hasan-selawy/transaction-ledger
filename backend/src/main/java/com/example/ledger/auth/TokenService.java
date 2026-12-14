@@ -20,10 +20,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Service;
 
-/**
- * Issues and verifies the two token kinds. Both are HS256 JWTs with the user id as {@code sub}; the
- * {@code token_use} claim keeps them apart so a refresh token can never be used as a bearer token.
- */
+/** Both JWTs share a signing key, so each decoder must check the token_use claim. */
 @Service
 public class TokenService {
 
@@ -102,7 +99,6 @@ public class TokenService {
 		return new IssuedToken(value, expiresAt);
 	}
 
-	/** Expiry, not-before, issuer and token kind. */
 	public OAuth2TokenValidator<Jwt> accessValidator() {
 		OAuth2TokenValidator<Jwt> standard = validatorFor(settings.issuer(), ACCESS);
 		return jwt -> {

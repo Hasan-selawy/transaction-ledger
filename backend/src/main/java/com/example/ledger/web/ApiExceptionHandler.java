@@ -17,10 +17,6 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-/**
- * Every error leaves as RFC 9457 Problem Details. Validation failures are 422 with an {@code errors} list
- * the UI can map onto form fields. Unexpected errors are logged in full but never leak internals.
- */
 @RestControllerAdvice
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
@@ -56,7 +52,6 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(AuthenticationException.class)
 	ProblemDetail badCredentials() {
-		// Same message for unknown user and wrong password, so accounts cannot be enumerated.
 		return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid username or password.");
 	}
 
@@ -69,7 +64,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	ProblemDetail unexpected(Exception ex) {
 		log.error("Unhandled error", ex);
 		return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
-				"Something went wrong on our side. Please try again.");
+				"The server could not complete the request.");
 	}
 
 	private static ProblemDetail validationProblem(List<FieldViolation> errors) {

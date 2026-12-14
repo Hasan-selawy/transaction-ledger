@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Label above, control in the slot, then hint or error below. The slot receives the ids it
-// needs for aria-describedby so screen readers read the error with the field.
 defineProps<{
   id: string
   label: string
