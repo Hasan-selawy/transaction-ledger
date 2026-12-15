@@ -37,6 +37,7 @@ Spring reads the account ID from the token and passes it to the [repository](bac
 - I kept a session row so sign-out takes effect immediately. That costs one database lookup per authenticated request. I’d measure that lookup before adding a cache.
 - Tabs share a refresh cookie. If two tabs use the same cookie at once, the server treats the second request as reuse and ends the session. I’d coordinate refreshes across tabs if that became a frequent interruption.
 - Numbered pages make it easy to jump around. If someone records a transaction while you’re paging, an entry can move to the next page. I’d switch to a cursor if that became common.
+- Failed sign-ins are limited to five per username per minute. There’s no limit per IP address, because every browser request reaches the API from the same nginx container. That means someone could still try one common password against many usernames. In production I’d rate-limit by client IP at the proxy as well.
 - Amounts sort within each currency. There’s no exchange-rate feed, so the ledger makes no claim about which of two payments in different currencies is worth more.
 
 The [design notes](DESIGN.md) explain what happens when a save times out and why the API sends amounts as strings.

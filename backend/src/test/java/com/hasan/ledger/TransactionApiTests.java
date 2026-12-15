@@ -74,7 +74,7 @@ class TransactionApiTests {
 			.content("""
 					{"username":" Missing-User ","password":"invalid"}"""))
 			.andExpect(status().isTooManyRequests())
-			.andExpect(header().exists("Retry-After"))
+			.andExpect(header().string("Retry-After", "60"))
 			.andExpect(jsonPath("$.status").value(429));
 		login("alice");
 		jdbc.update("update login_attempts set resets_at = now() where username = 'missing-user'");
