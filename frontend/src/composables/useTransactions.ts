@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, type Ref } from 'vue'
+import { ApiError } from '../api/http'
 import { createTransaction, listTransactions, type TransactionQuery } from '../api/transactions'
 import type { TransactionDraft } from '../lib/validation'
 import { useAuthStore } from '../stores/auth'
@@ -21,6 +22,10 @@ export function useTransactionPage(query: Ref<TransactionQuery>, invalidRange: R
   })
 }
 
+export function isSaveUnconfirmed(error: unknown) {
+  return !(error instanceof ApiError) || error.status === 0 || error.status === 408 || error.status >= 500
+}
+
 export function useCreateTransaction() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -29,8 +34,11 @@ export function useCreateTransaction() {
     retry: false,
     mutationFn: ({ draft, idempotencyKey }: { draft: TransactionDraft; idempotencyKey: string }) =>
       createTransaction(draft, idempotencyKey),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: [KEY] })
+    onSettled: (_, error) => {
+      // A lost response can hide a committed entry.
+      if (!error || isSaveUnconfirmed(error)) {
+        void queryClient.invalidateQueries({ queryKey: [KEY] })
+      }
     },
   })
 }

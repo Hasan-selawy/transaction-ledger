@@ -70,12 +70,54 @@ async function withUser(name, run) {
     await c.close()
   }
 }
-async function draft(p) {
+async function draft(p, description = 'Review draft') {
   await button(p, 'New transaction').click()
-  const d = p.getByRole('dialog')
+  await fillDraft(p.getByRole('dialog'), description)
+}
+async function fillDraft(d, description) {
   await d.getByLabel('Amount').fill('25.75')
   await d.getByLabel('Counterparty IBAN').fill('DE89370400440532013000')
-  await d.getByLabel('Description').fill('Review draft')
+  await d.getByLabel('Description').fill(description)
+}
+function waitForSave(p) {
+  return p.waitForResponse(
+    (r) => r.url().endsWith('/api/transactions') && r.request().method() === 'POST',
+  )
+}
+
+async function retryLostSave(p, { reopen }) {
+  const description = reopen ? 'Lost confirmation' : 'Review draft'
+  let recorded, key
+  await p.route('**/api/transactions', async (route) => {
+    key = route.request().headers()['idempotency-key']
+    const response = await route.fetch()
+    assert.equal(response.status(), 201)
+    recorded = (await response.json()).id
+    await route.abort('failed')
+  }, { times: 1 })
+  await draft(p, description)
+  await button(p, 'Record transaction').click()
+  const dialog = p.getByRole('dialog')
+  await dialog.getByRole('alert').waitFor()
+  const row = p.getByRole('cell', { name: description, exact: true })
+  if (reopen) {
+    await button(p, 'Close').click()
+    await row.waitFor()
+    await button(p, 'New transaction').click()
+  }
+  assert.equal(await dialog.getByLabel('Description').inputValue(), description)
+  assert.ok(await dialog.getByLabel('Amount').isDisabled())
+  const result = waitForSave(p)
+  await button(p, 'Retry save').click()
+  const retry = await result
+  assert.ok(key)
+  assert.equal(retry.request().headers()['idempotency-key'], key)
+  assert.equal(retry.status(), 200)
+  assert.equal((await retry.json()).id, recorded)
+  await dialog.waitFor({ state: 'hidden' })
+  await ready(p)
+  await row.waitFor()
+  assert.equal(await row.count(), 1)
 }
 
 async function run() {
@@ -175,30 +217,34 @@ async function run() {
       }),
     )
     await check('Retrying a save returns the original entry', () =>
+      withUser('alice', (p) => retryLostSave(p, { reopen: false })),
+    )
+    await check('Closing an unconfirmed save refreshes history and preserves the retry', () =>
+      withUser('alice', (p) => retryLostSave(p, { reopen: true })),
+    )
+    await check('Starting a separate entry replaces the unconfirmed draft and key', () =>
       withUser('alice', async (p) => {
-        let recorded
-        await p.route(
-          '**/api/transactions',
-          async (route) => {
-            const response = await route.fetch()
-            recorded = (await response.json()).id
-            await route.abort('failed')
-          },
-          { times: 1 },
-        )
+        let key
+        await p.route('**/api/transactions', async (route) => {
+          key = route.request().headers()['idempotency-key']
+          await route.fulfill({ status: 503 })
+        }, { times: 1 })
         await draft(p)
         await button(p, 'Record transaction').click()
-        await p.getByRole('alert').waitFor()
-        assert.ok(await p.getByLabel('Description', { exact: true }).isEnabled())
-        const result = p.waitForResponse(
-          (r) => r.url().endsWith('/api/transactions') && r.request().method() === 'POST',
-        )
+        await button(p, 'Check history').click()
+        await button(p, 'New transaction').click()
+        await button(p, 'Start new entry').click()
+        const dialog = p.getByRole('dialog')
+        assert.equal(await dialog.getByLabel('Amount').inputValue(), '')
+        assert.equal(await dialog.getByLabel('Description').inputValue(), '')
+        await fillDraft(dialog, 'Separate entry')
+        const result = waitForSave(p)
         await button(p, 'Record transaction').click()
-        const retry = await result
-        assert.equal(retry.status(), 200)
-        assert.equal((await retry.json()).id, recorded)
-        await p.getByRole('dialog').waitFor({ state: 'hidden' })
-        await p.getByRole('cell', { name: 'Review draft', exact: true }).waitFor()
+        const created = await result
+        assert.equal(created.status(), 201)
+        const nextKey = created.request().headers()['idempotency-key']
+        assert.ok(key && nextKey && key !== nextKey)
+        await dialog.waitFor({ state: 'hidden' })
       }),
     )
     const res = await fetch(api + '/api/auth/login', {

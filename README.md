@@ -40,7 +40,7 @@ Spring reads the account ID from the token and passes it to the [repository](bac
 - Failed sign-ins are limited to five per username per minute. There’s no limit per IP address, because every browser request reaches the API from the same nginx container. That means someone could still try one common password against many usernames. In production I’d rate-limit by client IP at the proxy as well.
 - Amounts sort within each currency. There’s no exchange-rate feed, so the ledger makes no claim about which of two payments in different currencies is worth more.
 
-The [design notes](DESIGN.md) explain what happens when a save times out and why the API sends amounts as strings.
+The [database diagram and design notes](DESIGN.md#database-design) explain how the four tables relate, [how to retry an unconfirmed save](DESIGN.md#retrying-a-save) and why the API sends amounts as strings.
 
 ## Try the API
 
